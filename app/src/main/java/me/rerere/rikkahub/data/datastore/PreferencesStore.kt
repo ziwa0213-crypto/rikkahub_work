@@ -210,6 +210,7 @@ class SettingsStore internal constructor(
         val CHARACTER_MIGRATION_STATE = stringPreferencesKey("character_migration_state")
         val CHARACTER_MIGRATION_PROMPTED = booleanPreferencesKey("character_migration_prompted")
         val LAST_RUN_VERSION_CODE = intPreferencesKey("last_run_version_code")
+        val CHARACTER_ROLLBACK_VERSION = intPreferencesKey("character_rollback_version")
         val GROUP_MEMBERS = stringPreferencesKey("group_members")
         val GROUPS = stringPreferencesKey("groups")
         val GROUP_TAGS = stringPreferencesKey("group_tags")

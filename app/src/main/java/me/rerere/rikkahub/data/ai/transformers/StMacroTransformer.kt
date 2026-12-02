@@ -90,5 +90,5 @@ internal class CharacterStTurn(
 
     private fun resolveOutlets(text: String) = OUTLET.replace(text) { outlets[it.groupValues[1].trim()].orEmpty() }
 
-    companion object { private val OUTLET = Regex("\\{\\{outlet::([^{}]+)}}", RegexOption.IGNORE_CASE) }
+    companion object { private val OUTLET = Regex("\\{\\{outlet::([^{}]+)\\}\\}", RegexOption.IGNORE_CASE) }
 }

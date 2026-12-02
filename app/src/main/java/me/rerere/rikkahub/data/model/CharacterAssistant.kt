@@ -13,7 +13,11 @@ fun Character.toAssistant(settings: Settings): Assistant = Assistant(
     temperature = temperature, topP = topP, contextMessageLimit = contextMessageLimit,
     streamOutput = streamOutput, enableMemory = enableMemory, autoConsolidateMemory = autoConsolidateMemory,
     enableRecentChatsReference = enableRecentChatsReference, messageTemplate = messageTemplate,
-    presetMessages = presetMessages.ifEmpty { firstMessage.takeIf(String::isNotBlank)?.let { listOf(UIMessage.assistant(it)) }.orEmpty() },
+    presetMessages = presetMessages.ifEmpty {
+        firstMessage.takeIf(
+            String::isNotBlank
+        )?.let { listOf(UIMessage.assistant(it)) }.orEmpty()
+    },
     quickMessageIds = quickMessageIds, regexes = regexes, reasoningLevel = reasoningLevel,
     toolApprovalMode = toolApprovalMode, maxTokens = maxTokens, customHeaders = customHeaders,
     customBodies = customBodies, mcpServers = mcpServers, localTools = localTools,
@@ -23,6 +27,17 @@ fun Character.toAssistant(settings: Settings): Assistant = Assistant(
     enableTimeReminder = enableTimeReminder, timeReminderIntervalMinutes = timeReminderIntervalMinutes,
     allowConversationSystemPrompt = allowConversationSystemPrompt,
 )
+
+/** Rollback keeps only enabled persona modules; all other settings use the existing mapping. */
+internal fun Character.toRollbackAssistant(settings: Settings): Assistant {
+    val persona = effectivePromptModules()
+        .filter { it.enabled && it.kind == PromptModuleKind.PERSONA }
+        .sortedBy { it.order }
+        .joinToString("\n\n") { it.content }
+        .ifBlank { characterSystemPrompt }
+        .ifBlank { description }
+    return toAssistant(settings).copy(systemPrompt = persona)
+}
 
 /** Apply editing fields while keeping the original card, persona and storage identity. */
 internal fun Character.withAssistantSettings(value: Assistant) = copy(
@@ -42,5 +57,11 @@ internal fun Character.withAssistantSettings(value: Assistant) = copy(
 )
 
 internal fun Assistant.toCharacter(newId: Uuid, tagNames: List<String>, now: Long) =
-    Character(id = newId, characterSystemPrompt = systemPrompt, presetMessages = presetMessages,
-        tags = tagNames, createdAt = now, updatedAt = now).withAssistantSettings(copy(workspaceId = null))
+    Character(
+        id = newId,
+        characterSystemPrompt = systemPrompt,
+        presetMessages = presetMessages,
+        tags = tagNames,
+        createdAt = now,
+        updatedAt = now
+    ).withAssistantSettings(copy(workspaceId = null))

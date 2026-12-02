@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -62,10 +64,12 @@ import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import me.rerere.ui.toast.Toaster
 import me.rerere.ui.toast.rememberToasterState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
+import me.rerere.rikkahub.data.datastore.CharacterRollback
 import me.rerere.rikkahub.data.datastore.CharacterMigrationState
 import me.rerere.rikkahub.data.datastore.shouldOfferCharacterMigration
 import me.rerere.rikkahub.data.model.launchMode
@@ -77,6 +81,7 @@ import kotlinx.serialization.Serializable
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.UiMode
 import me.rerere.rikkahub.ui.pages.character.CharacterPage
+import me.rerere.rikkahub.ui.pages.character.CharacterMemoryPage
 import me.rerere.rikkahub.ui.pages.character.CharacterDetailPage
 import me.rerere.rikkahub.ui.pages.character.CharacterLorebookEntriesPage
 import me.rerere.rikkahub.ui.pages.character.CharacterRegexScriptsPage
@@ -389,8 +394,34 @@ class RouteActivity : ComponentActivity() {
         }
         val migrationState by DatabaseMigrationTracker.state.collectAsStateWithLifecycle()
 
-        if (settings.init) {
-            Box(modifier = Modifier.fillMaxSize())
+        var rollbackAttempt by remember { mutableStateOf(0) }
+        val rollbackResult by produceState<Result<Unit>?>(null, settings.init, rollbackAttempt) {
+            value = null
+            if (settings.init) return@produceState
+            value = try {
+                CharacterRollback.runIfNeeded(settingsStore, applicationContext)
+                // A retry must also persist an earlier update that failed after changing memory state.
+                settingsStore.update { it }
+                Result.success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("CharacterRollback", "Rollback failed", e)
+                Result.failure(e)
+            }
+        }
+        if (settings.init || rollbackResult?.isSuccess != true) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                rollbackResult?.exceptionOrNull()?.let { failure ->
+                    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(stringResource(R.string.error_title_operation))
+                        Text(failure.localizedMessage ?: failure.javaClass.simpleName)
+                        TextButton(onClick = { rollbackAttempt++ }) {
+                            Text(stringResource(R.string.assistant_page_memory_dream_retry))
+                        }
+                    }
+                }
+            }
             return
         }
 
@@ -569,6 +600,7 @@ class RouteActivity : ComponentActivity() {
 
                             entry<Screen.CharacterList> { CharacterPage() }
                             entry<Screen.CharacterDetail> { key -> CharacterDetailPage(key.id) }
+                            entry<Screen.CharacterMemory> { key -> CharacterMemoryPage(key.id) }
                             entry<Screen.CharacterPromptModule> { key ->
                                 CharacterPromptModulePage(key.characterId, key.kind, key.moduleId, key.createNew)
                             }
@@ -934,6 +966,7 @@ sealed interface Screen : NavKey {
 
     @Serializable data object CharacterList : Screen
     @Serializable data class CharacterDetail(val id: String) : Screen
+    @Serializable data class CharacterMemory(val id: String) : Screen
     @Serializable data class CharacterPromptModule(
         val characterId: String,
         val kind: String,

@@ -96,6 +96,14 @@ internal fun CharacterTransferPage() {
             } else {
                 val candidates = memory
                 Text(stringResource(R.string.character_memory_merge_info))
+                if (paths.isEmpty() && rows.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.character_transfer_memory) + " " +
+                            stringResource(R.string.character_migration_decline),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled = !busy && candidates != null, onClick = {
                         candidates?.selectAll()?.let { selection ->
@@ -181,7 +189,14 @@ internal fun CharacterTransferPage() {
         title = { Text(stringResource(R.string.character_transfer_memory)) },
         text = { error?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
         confirmButton = { TextButton(enabled = !busy, onClick = {
-            run { memory = repo.candidates(assistant.id); paths = emptySet(); rows = emptySet(); step = 3 }
+            run {
+                val candidates = repo.candidates(assistant.id)
+                val selection = candidates.selectAll()
+                memory = candidates
+                paths = selection.filePaths
+                rows = selection.rowIds
+                step = 3
+            }
         }) { Text(stringResource(R.string.character_transfer_next)) } },
         dismissButton = { TextButton(enabled = !busy, onClick = { commit(null) }) { Text(stringResource(R.string.character_migration_decline)) } },
     )

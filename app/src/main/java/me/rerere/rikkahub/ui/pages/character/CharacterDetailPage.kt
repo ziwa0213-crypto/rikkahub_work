@@ -11,16 +11,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
-import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
-import me.rerere.rikkahub.data.ai.MemoryConsolidationStatus
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.*
 import me.rerere.rikkahub.data.repository.*
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.ui.components.ai.McpPicker
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
 import me.rerere.rikkahub.ui.components.ui.CharacterExtensionTabs
 import me.rerere.rikkahub.ui.components.ui.ExtensionSelector
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -40,14 +42,10 @@ internal fun CharacterDetailPage(id: String) {
     val conversations: ConversationRepository = koinInject()
     val chatService: ChatService = koinInject()
     val workspaces: WorkspaceRepository = koinInject()
-    val memory: MemoryRepository = koinInject()
-    val consolidation: MemoryConsolidationScheduler = koinInject()
     val scope = rememberCoroutineScope()
     val owner = Uuid.parse(id)
     val character = settings.findCharacter(owner)
     val allWorkspaces by remember(workspaces) { workspaces.listFlow() }.collectAsState(initial = emptyList())
-    val files by remember(memory, id) { memory.getFilesFlow(id) }.collectAsState(initial = emptyList())
-    val memoryStatus by remember(consolidation, id) { consolidation.statusOf(id) }.collectAsState(MemoryConsolidationStatus())
     val workspace = allWorkspaces.firstOrNull { it.id == character?.workspaceId?.toString() && WorkspaceOwnerScope.CHARACTER.includes(it) }
     var tab by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -116,34 +114,15 @@ internal fun CharacterDetailPage(id: String) {
                     onNavigateToQuickMessages = { nav.navigate(Screen.QuickMessages) }, onNavigateToPrompts = { nav.navigate(Screen.Prompts) },
                     onNavigateToSkills = { nav.navigate(Screen.Skills) }, onNavigateToLorebooks = { nav.navigate(Screen.CharacterLorebooks) })
                 7 -> {
-                    Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(12.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Switch(checked = character.enableMemory, onCheckedChange = { v -> update { it.copy(enableMemory = v) } })
-                            Text(stringResource(R.string.assistant_page_tab_memory))
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                        CardGroup {
+                            item(
+                                onClick = { nav.navigate(Screen.CharacterMemory(id)) },
+                                leadingContent = { CardGroupIcon(HugeIcons.Brain02) },
+                                supportingContent = { Text(stringResource(R.string.character_memory_page_desc)) },
+                                headlineContent = { Text(stringResource(R.string.character_memory_title)) },
+                            )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Switch(checked = character.autoConsolidateMemory, enabled = character.enableMemory,
-                                onCheckedChange = { v -> update { it.copy(autoConsolidateMemory = v) } })
-                            Text(stringResource(R.string.character_memory_auto_organize))
-                        }
-                        Text(stringResource(R.string.character_reference_memory))
-                        val buckets = (settings.assistants.map { it.memoryId to it.name } +
-                            settings.memoryGroups.map { MemoryRepository.scopeOf(it.id) to it.name }).distinctBy { it.first }
-                        for ((bucket, label) in buckets) {
-                            Row {
-                                Checkbox(bucket in character.referencedMemoryScopes, onCheckedChange = { selected ->
-                                    update { it.copy(referencedMemoryScopes = if (selected) it.referencedMemoryScopes + bucket else it.referencedMemoryScopes - bucket) }
-                                })
-                                Text(label.ifBlank { bucket }, Modifier.padding(top = 12.dp))
-                            }
-                        }
-                    }
-                    TextButton(onClick = { nav.navigate(Screen.MemoryFile(id)) }) { Text(stringResource(R.string.character_create)) }
-                    Box(Modifier.weight(1f)) {
-                        MemoryFilesTab(files, memoryStatus.takeIf { character.enableMemory }, { consolidation.organize(id) },
-                            { nav.navigate(Screen.MemoryFile(id, it)) }, { file ->
-                            scope.launch { memory.deleteFile(id, file.path, file.version) }
-                        }, { tab = 7 })
                     }
                 }
             }

@@ -12,13 +12,13 @@ import me.rerere.rikkahub.data.ai.mcp.McpServerConfig
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Character
 import me.rerere.rikkahub.data.model.CharacterPersona
-import me.rerere.rikkahub.data.model.StylePack
-import me.rerere.rikkahub.data.model.MemoryGroup
 import me.rerere.rikkahub.data.model.Group
 import me.rerere.rikkahub.data.model.GroupMember
 import me.rerere.rikkahub.data.model.Lorebook
+import me.rerere.rikkahub.data.model.MemoryGroup
 import me.rerere.rikkahub.data.model.PromptInjection
 import me.rerere.rikkahub.data.model.QuickMessage
+import me.rerere.rikkahub.data.model.StylePack
 import me.rerere.rikkahub.data.model.Tag
 import me.rerere.rikkahub.data.sync.s3.S3Config
 import me.rerere.rikkahub.ui.theme.CustomTheme
@@ -126,7 +126,8 @@ class SettingsFieldsTest {
     @Test
     fun `legacy display and fork state survive json backups`() {
         val sample = SAMPLE.copy(displaySetting = SAMPLE.displaySetting.copy(
-            backgroundEffectType = BackgroundEffectType.LIQUID, liquidCompatMode = true,
+            backgroundEffectType = BackgroundEffectType.LIQUID,
+            liquidCompatMode = true,
             useAppIconStyleLoadingIndicator = false,
         ))
         val json = me.rerere.rikkahub.utils.JsonInstant
@@ -220,11 +221,15 @@ private val SAMPLE = Settings(
     characterMigrationState = CharacterMigrationState.DONE,
     characterMigrationPrompted = true,
     lastRunVersionCode = 209,
+    characterRollbackVersion = 1,
     groupMembers = listOf(GroupMember(id = id(34), name = "member")),
     groups = listOf(Group(id = id(35), name = "group")),
     groupTags = listOf(Tag(id = id(36), name = "group tag")),
-    pulse = PulseConfig(enableHeartbeat = true, conversationId = id(37),
-        tasks = listOf(PulseTask(id = "stored-task", createdAt = 123))),
+    pulse = PulseConfig(
+        enableHeartbeat = true,
+        conversationId = id(37),
+        tasks = listOf(PulseTask(id = "stored-task", createdAt = 123))
+    ),
 )
 
 private val STORED_KEYS = setOf(
@@ -307,6 +312,7 @@ private val STORED_KEYS = setOf(
     "character_migration_state",
     "character_migration_prompted",
     "last_run_version_code",
+    "character_rollback_version",
     "group_members",
     "groups",
     "group_tags",

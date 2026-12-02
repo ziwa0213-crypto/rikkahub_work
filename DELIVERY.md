@@ -1,3 +1,60 @@
+# 2026-12-01：3.3.1-work.3 / 212 · F024 合并与新正式签名
+
+本批基于仓库HEAD `5519134eab82c4b005c34cad0ee8eb47531d5a86`，合并角色发送修复、补充五独立记忆页、一次性角色回滚和签名重建。目标 **3.3.1-work.3 / 212 / DB34**，applicationId仍为`me.rerere.rikkahub.plus`，原应用图标保持；用户明确授权本地三个GitHub Release APK和精简源码ZIP，覆盖下方历史“不出包”记录。只交付GitHub渠道，不构建或交付Play/AAB。不提交、推送、tag、发布或操作真实用户数据与设备。
+
+## 升级警告（安装前必读）
+
+1. 新证书不能覆盖安装旧211包；直接安装会失败或产生签名冲突，卸载旧版又会清除应用数据。
+2. **逐个工作区打包导出**需要保留的代码、文档和其他内容，保存到`Download`并复制到电脑/独立介质；rootfs内自建文件及工作区私有内容不能依赖普通应用备份，必须另行检查、导出或重建。
+3. 在旧版应用中**完整导出应用数据，同时勾选数据库与文件**；确认备份非空、可打开、大小合理。应用备份不包含完整workspaces目录，不能替代逐工作区导出。
+4. 人工核对每份工作区导出和应用数据备份后，才卸载旧版，再安装新版；安装后先恢复应用数据，再恢复工作区并重新安装rootfs。
+5. 本版启动及恢复旧211备份后的启动，会将所有原角色转换为同ID工作助手并清空角色列表；记忆和会话不搬不删，原会话继续归属对应工作助手，角色能力保留。
+
+详见`二次开发/发布准备/3.3.1-work.3-迁移与验收.md`；当前手机迁移全部待验。
+
+## 变更与边界
+
+- `StMacroTransformer.kt`仅修outlet正则右花括号转义；`ChatService.kt`发送/生成两处增加Throwable可见失败，CancellationException继续传播，原变量flush保持。
+- 新增`CharacterMemoryPage.kt`，复用现有`ItemizedMemoryTab`/`MemoryFilesTab`，提供逐条、文件整理和设置三页签，作用域为角色ID；多选/删除、文件乐观版本、启停记忆和参考桶保留。`CharacterDetailPage.kt`旧内嵌区改导航行，`RouteActivity.kt`注册独立路由。
+- `ChatRequestFactory.kt`角色逐条记忆通过既有路径注入；`CharacterTransferPage.kt`记忆候选默认全选，可全不选。助手记忆页、记忆仓库和作用域规则保持原样。
+- 新增`CharacterRollback.kt`及同ID助手人格映射，Settings/PreferencesStore/SettingsFields新增默认0标记；设置加载后、首屏路由初始化前执行。尽力先备份原角色数组、并发编辑时重取快照；转换只追加助手，清角色及已删除ID，ROLE模式回CHAT。取消传播，持久化错误显示重试且不提前导航。没有角色时只写标记，版本≥1不再转换；旧迁移提示增加回滚守卫。
+- 不改任何Room表、schema、会话assistantId、记忆文件/逐条记录、原图标、宏七文件或第三方正则语义。三语各只新增两个key，2868→2870。
+- 新密钥由维护者于2026-11-30人工生成并配置，RSA4096/PKCS12；新证书SHA-256为`9f7ddc95deb5f31fce1b50adc77c53892045a1af9d82a7831ca97ffd34d1d17d`。旧211 APK已实际验签，指纹为`671f265609eb23c6c84abbfc0342b4e11dd8ba20db9714bc475c536d8e2a6d6b`。签名读取逻辑只使用原实现，storeFile为绝对路径，local.properties保留sdk.dir且不公开。
+
+## 环境与证据
+
+本机入口`source /home/ziwa/.config/rikkahub/android-env.sh`。Temurin JDK21.0.13.1、Node24.22.3、Bun1.4.5、pnpm11.28.5；项目Gradle9.6.0/AGP9.4.0/Kotlin2.4.21不降级。SDK位于`/home/ziwa/Android/Sdk`，含Platform37.2/37.0、BuildTools37.0.0/36.0.0、NDK28.2.13676358与CMake3.22.1。Web前端按pnpm冻结锁文件安装并构建，i18n按Bun冻结锁文件安装；Maven镜像替换仅位于仓库外init脚本，保留相同坐标和版本。
+
+输出目录固定为`artifacts/3.3.1-work.3/f024-merged-20261130/`，名称保留本批开始日期，最终交付日期为2026-12-01。此前缺pnpm失败与终端断开中断日志保留，不作为编译/测试通过证据。堆保持工程-Xmx8g，单worker、不并行、Kotlin进程内。
+
+实际结果：
+
+- pnpm冻结锁文件安装、Web UI构建、工程配置与GitHub Debug/Release Kotlin编译均成功。`spotlessCheck`最终成功。
+- 本批定向JVM筛选成功；修复过一项新测试自身重复生成随机`UIMessage`造成的等价比较误报，产品映射无需改动。随后全模块JVM成功，`TEST-RESULTS.json`按本次日志统计为**291套件/1942项：1940通过、2跳过、0失败、0错误**。跳过项为既有`DeepSeekImporterTest`缺少真实归档和`PdfCorpusTest`缺少PDF语料，均非本批新增。Play重复报告已排除出统计，本批不构建Play/AAB。
+- `:app:lintGithubDebug`执行完成但任务失败：项目既有问题共**78 errors / 420 warnings / 5 hints**，首个为PhoneUse在minSdk26调用API30的takeScreenshot。按当前diff逐行归因，两个新产品文件无Lint问题，新增行只有RouteActivity一条`mutableIntStateOf`优化Hint；没有把失败Lint写成通过。完整文本/HTML/SARIF及`LINT-NEW-LINES.json`在交付目录。
+- 新增Android ICU仪器用例未能由仓库现有androidTest源码集编译：未修改的`GroupStorageTest.kt`使用不存在的assistantId参数，`MessageNodeStatsTest.kt`引用已不存在的MemoryDAO方法。因此未执行设备ICU测试，不能把JVM outlet回归当作Android ICU实机通过。
+- `:app:assembleGithubRelease`成功，耗时**27分41秒**，547任务中453执行、94复用；仅生成GitHub ARM64/x86_64/Universal三个APK。APK逐项核验通过：applicationId、212/work.3、非debuggable、ABI集合、ZIP CRC及v2签名；三份证书均为新指纹，详见`APK-VERIFICATION.json`、`SIGNATURE-VERIFICATION.json`和`apksigner/`。
+
+三个APK的实际大小与SHA-256：
+
+| APK | bytes | SHA-256 |
+|---|---:|---|
+| ARM64 | 16,847,585 | `2e477733b98b8d20df9e62b1e72d1d5622cdbe35d6db3c2516e79b1d156edda7` |
+| x86_64 | 16,946,514 | `f76197cd70af1e43377c026c1a5be66ca73de9c15ae5dd0d060c6df625a42c09` |
+| Universal | 19,678,693 | `45533da48a7677464358fd0d4b6eacb1c34eed141406a0d3e4f533e698c9c463` |
+
+最终源码ZIP根目录同时包含最新`DELIVERY.md`和`交付说明.md`；归档自身大小和哈希只写包外`SHA256SUMS`/`SOURCE-VERIFICATION.json`，避免自引用。新增Android ICU仪器用例和设备UI、真实模型、安装恢复及角色回滚仍全部待设备验收。测试不能代替这些手机检查。
+
+## 打包及安全边界
+
+最终三个APK、源码ZIP、交付说明、GitHub Release中文文案、测试摘要、验签输出与SHA256SUMS放上述目录；源码根强制包含本DELIVERY、`交付说明.md`与`GITHUB-RELEASE-NOTES-3.3.1-work.3.md`，保留Gradle/CI/普通项目工具和原有必要native依赖，排除个人构建工具、私钥、local.properties、凭据、缓存、权重、参考仓库及其他产物。最终大小/哈希只写包外清单，避免归档自引用。
+
+新密钥私有目录与本机同盘副本均在仓库外，权限700/600；独立介质/云盘/密码管理器备份仍待维护者完成。公共记录见`二次开发/发布准备/签名信息.md`。本轮不执行手机备份/卸载/安装/恢复，也不把备份范围核对、rootfs恢复或手机验收标成完成。
+
+代码可逆向本批diff恢复；已经在应用运行的角色转换和手机卸载不能靠回退源码恢复，需保留转换前数据/完整旧备份。ST专用场景、示例、深度提示等不进入转换后的工作助手提示词，原始角色数组仅作尽力备份；scope仍在，同ID助手可能直接读到原记忆，不能声称回滚后记忆必然不可达。
+
+---
+
 # 2026-11-26：角色设置页入口精简
 
 保持 **3.3.1-work.2 / versionCode 211 / DB34**。本节覆盖补充四中保留正文模式行与顶栏世界书按钮的旧口径。

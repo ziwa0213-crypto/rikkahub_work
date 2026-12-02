@@ -3,38 +3,38 @@ package me.rerere.rikkahub.data.datastore
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
-import me.rerere.rikkahub.data.model.Character
-import me.rerere.rikkahub.data.model.CharacterPersona
-import me.rerere.rikkahub.data.model.StylePack
-import me.rerere.rikkahub.data.model.DEFAULT_STYLE_PACKS
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.asr.ASRProviderSetting
 import me.rerere.mediagen.provider.MediaGenerationProviderSetting
 import me.rerere.rikkahub.data.ai.mcp.McpServerConfig
+import me.rerere.rikkahub.data.ai.prompts.DEFAULT_COMPRESS_PROMPT
+import me.rerere.rikkahub.data.ai.prompts.DEFAULT_GROUP_COMPRESS_PROMPT
 import me.rerere.rikkahub.data.ai.prompts.DEFAULT_OCR_PROMPT
 import me.rerere.rikkahub.data.ai.prompts.DEFAULT_SUGGESTION_PROMPT
 import me.rerere.rikkahub.data.ai.prompts.DEFAULT_TITLE_PROMPT
 import me.rerere.rikkahub.data.ai.prompts.DEFAULT_TRANSLATION_PROMPT
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Avatar
+import me.rerere.rikkahub.data.model.Character
+import me.rerere.rikkahub.data.model.CharacterPersona
+import me.rerere.rikkahub.data.model.DEFAULT_STYLE_PACKS
+import me.rerere.rikkahub.data.model.Group
+import me.rerere.rikkahub.data.model.GroupMember
 import me.rerere.rikkahub.data.model.Lorebook
+import me.rerere.rikkahub.data.model.MemoryGroup
 import me.rerere.rikkahub.data.model.PromptInjection
 import me.rerere.rikkahub.data.model.QuickMessage
+import me.rerere.rikkahub.data.model.StylePack
 import me.rerere.rikkahub.data.model.Tag
+import me.rerere.rikkahub.data.st.regex.RegexScript
 import me.rerere.rikkahub.data.sync.s3.S3Config
 import me.rerere.rikkahub.ui.theme.CustomTheme
 import me.rerere.rikkahub.ui.theme.PresetThemes
 import me.rerere.search.SearchCommonOptions
 import me.rerere.search.SearchServiceOptions
 import me.rerere.tts.provider.TTSProviderSetting
-import me.rerere.rikkahub.data.ai.prompts.DEFAULT_COMPRESS_PROMPT
-import me.rerere.rikkahub.data.ai.prompts.DEFAULT_GROUP_COMPRESS_PROMPT
-import me.rerere.rikkahub.data.model.Group
-import me.rerere.rikkahub.data.model.GroupMember
-import me.rerere.rikkahub.data.model.MemoryGroup
 import kotlin.uuid.Uuid
-import me.rerere.rikkahub.data.st.regex.RegexScript
 
 @Serializable
 data class Settings(
@@ -129,6 +129,7 @@ data class Settings(
     val characterMigrationState: CharacterMigrationState = CharacterMigrationState.NOT_ASKED,
     val characterMigrationPrompted: Boolean = false,
     val lastRunVersionCode: Int = 0,
+    val characterRollbackVersion: Int = 0,
     val groupMembers: List<GroupMember> = emptyList(),
     val groups: List<Group> = emptyList(),
     val groupTags: List<Tag> = emptyList(),
@@ -281,4 +282,3 @@ internal fun DisplaySetting.normalizeLegacyBackgroundEffect(): DisplaySetting {
         this
     }
 }
-

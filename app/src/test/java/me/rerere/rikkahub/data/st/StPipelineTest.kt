@@ -42,6 +42,32 @@ class StPipelineTest {
         } finally { scope.cancel() }
     }
 
+    @Test fun outletPlaceholdersRemainLiteralWhileScanningAndResolveInInjectedContent() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val book = me.rerere.rikkahub.data.model.Lorebook(entries = listOf(
+                me.rerere.rikkahub.data.model.PromptInjection.RegexInjection(
+                    constantActive = true, stPosition = 7, stOutletName = "details", content = "about {{char}}",
+                ),
+                me.rerere.rikkahub.data.model.PromptInjection.RegexInjection(
+                    constantActive = true, stPosition = 1,
+                    content = "{{OUTLET::details}} / {{outlet::missing}}",
+                ),
+            ))
+            val character = Character(name = "Alice", lorebookIds = setOf(book.id))
+            val settings = Settings(characters = listOf(character), lorebooks = listOf(book))
+            val messages = listOf(UIMessage.system("system"), UIMessage.user("hello"))
+            val registry = MacroStoreRegistry(ScopeVariableWriter(scope) { _, _ -> })
+            val turn = CharacterStTurn(character, settings, Uuid.random(), registry, messages)
+            val result = turn.transformMessages(messages)
+            assertTrue(result.any { it.toText().contains("about Alice /") })
+            assertFalse(result.any { it.toText().contains("{{outlet", ignoreCase = true) })
+            assertEquals("hello", result.last().toText())
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun regexMacrosUsePersonaAndDisplayDoesNotPersistVariables() {
         val persona = CharacterPersona(name = "Bob")
         val regex = RegexScript(findRegex = "/{{char}}/g", replaceString = "{{user}}", placement = listOf(1, 2), substituteRegex = 2)

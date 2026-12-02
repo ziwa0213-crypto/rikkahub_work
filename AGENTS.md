@@ -1,5 +1,14 @@
 # Repository Guidelines
 
+## 当前交付：F024 合并修正与新正式签名（2026-12-01）
+
+- 维护者明确要求本批合并发送修复、补充五角色记忆页、一次性角色回滚及签名重建迁移，并交付三个 GitHub Release（ARM64/x86_64/Universal）、精简源码 ZIP 和说明；本批授权覆盖历史“不构建 APK/ZIP”约定。只交付GitHub渠道，不构建或发布Play/AAB。目标为3.3.1-work.3 / 212，DB34、包名及原应用身份图标保持。未获提交、推送、tag、发布或设备操作授权。
+- 宏 outlet 正则的字面花括号两端都必须转义；JVM 正则测试不能代替 Android ICU 验证。发送/生成的 Throwable 兜底必须显示失败并终止本轮，CancellationException 继续传播，不修改三方宏七文件或正则引擎语义。
+- CharacterMemoryPage复用原ItemizedMemoryTab/MemoryFilesTab，scope仍为character.id；助手记忆页保持原样。三语各只新增character_memory_title与character_memory_page_desc，实际2868→2870。角色逐条记忆参与原请求注入；转移记忆候选默认全选，可手动取消。
+- characterRollbackVersion默认0，首次加载后、路由初始化前完成角色→同ID助手转换；先尽力备份原角色数组，取消传播，设置失败不放行首屏。只保留启用的人格模块及原映射配置，清角色列表/选中ID/deletedCharacterIds；记忆、scope、会话归属及DB不搬不删，旧迁移提示不再弹出。无角色时仅写标记，标记≥1不重复转换；恢复211备份后的启动同样会执行。
+- 新密钥由维护者生成于2026-11-30；私钥及密码仅留仓库外私有目录和忽略的local.properties，不入源码包或日志。storeFile使用绝对路径，现有签名读取逻辑不改；逐APK验签并比对新指纹。升级说明必须醒目要求用户逐个工作区打包导出内容、完整导出应用数据和文件到电脑/独立介质并核对，再卸载旧版、安装新版并恢复；rootfs需重装。手机备份核对、卸载安装、恢复和真机验收留维护者执行；新签名不能覆盖旧211包，角色空列表为合并回滚后的预期行为。
+- 本机环境补齐、编译/JVM/Lint、APK验证与交付清单以根DELIVERY及artifacts/3.3.1-work.3/f024-merged-20261130中的本次结果为准；不得把中断日志或历史测试当成本批成功。源码根含DELIVERY，继续排除个人工具、凭据、缓存、产物和权重，保留原有必要native依赖。
+
 ## 当前补充：F024 第二期角色设置整页对齐（2026-11-26，补充四）
 
 - 保持3.3.1-work.2 / 211、DB34；产品仅改CharacterPage及三语各+character_page_search_placeholder，实际2867→2868，包中2866→2867为旧计数。参照现有AssistantPage的搜索/FilterChip/Card/ItemActionMenu/拖拽组件，不改助手页、抽屉、选择器、设置页或角色详情页。

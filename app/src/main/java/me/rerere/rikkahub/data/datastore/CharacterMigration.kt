@@ -3,7 +3,7 @@ package me.rerere.rikkahub.data.datastore
 import me.rerere.rikkahub.BuildConfig
 
 internal fun Settings.shouldOfferCharacterMigration(launches: Int): Boolean =
-    !init && !characterMigrationPrompted &&
+    !init && characterRollbackVersion == 0 && !characterMigrationPrompted &&
         characterMigrationState == CharacterMigrationState.NOT_ASKED &&
         lastRunVersionCode == 0 && launches >= 2
 

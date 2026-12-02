@@ -782,10 +782,21 @@ class ChatService(
                 // Voice owns playback, including when its observer has already left the page.
                 // The ordinary autoplay collector must not read a late voice reply again.
                 if (queued.reply == null) _generationDoneFlow.emit(conversationId)
+            } catch (e: CancellationException) {
+                queued.reply?.completeExceptionally(e)
+                throw e
             } catch (e: Exception) {
                 queued.reply?.completeExceptionally(e)
                 e.printStackTrace()
                 reportFailure(session, e, R.string.error_title_send_message)
+            } catch (e: Throwable) {
+                queued.reply?.completeExceptionally(e)
+                Log.e(TAG, "sendQueuedMessage failed with Error conv=$conversationId", e)
+                reportFailure(
+                    session,
+                    IllegalStateException("${e.javaClass.simpleName}: ${e.message}", e),
+                    R.string.error_title_send_message,
+                )
             } finally {
                 // Input regex macros can run before runTurn, including no-answer sends.
                 if (inputVariablesPending) withContext(NonCancellable) {
@@ -1072,6 +1083,18 @@ class ChatService(
             addGenerationError(e, conversationId, title = context.getString(R.string.error_title_generation))
             Logging.log(TAG, "runTurn: $e")
             Logging.log(TAG, e.stackTraceToString())
+            return TurnResult.Failed
+        } catch (e: Throwable) {
+            appEventBus.tryEmit(AppEvent.ChatGenerationEnded(
+                conversationId, senderName, null, GenerationOutcome.FAILED, e.message,
+            ))
+            session.inbox.pause()
+            Log.e(TAG, "runTurn failed with Error conv=$conversationId", e)
+            addGenerationError(
+                IllegalStateException("${e.javaClass.simpleName}: ${e.message}", e),
+                conversationId,
+                title = context.getString(R.string.error_title_generation),
+            )
             return TurnResult.Failed
         } finally {
             if (characterTurn) withContext(NonCancellable) {

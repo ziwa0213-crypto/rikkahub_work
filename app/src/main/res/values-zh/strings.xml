@@ -2881,4 +2881,6 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="character_regex_disabled">已停用</string>
   <string name="character_numeric_invalid">请输入范围内的整数</string>
   <string name="character_add_tag">添加标签</string>
+  <string name="character_memory_title">记忆</string>
+  <string name="character_memory_page_desc">逐条记忆、记忆文件与设置</string>
 </resources>

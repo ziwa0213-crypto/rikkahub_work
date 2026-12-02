@@ -79,8 +79,13 @@ private fun reasoningLevel(
 internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
     listOf(
         // UI设置
-        SettingsField(DEFAULT_MODE, Settings::defaultMode, { copy(defaultMode = it) },
-            encode = { it.name }, decode = ::uiModeOf),
+        SettingsField(
+            DEFAULT_MODE,
+            Settings::defaultMode,
+            { copy(defaultMode = it) },
+            encode = { it.name },
+            decode = ::uiModeOf
+        ),
         plain(DEFAULT_MODE_CHOSEN, Settings::defaultModeChosen) { copy(defaultModeChosen = it) },
         json(ST_VARIABLES, Settings::stVariables) { copy(stVariables = it) },
         json(ST_REGEX_SCRIPTS, Settings::stRegexScripts) { copy(stRegexScripts = it) },
@@ -101,7 +106,10 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         // 模型选择
         json(FAVORITE_MODELS, Settings::favoriteModels) { copy(favoriteModels = it) },
         uuid(SELECT_MODEL, Settings::chatModelId) { copy(chatModelId = it) },
-        plain(LAST_COMPRESS_KEEP_RECENT, Settings::lastCompressKeepRecentMessages) { copy(lastCompressKeepRecentMessages = it) },
+        plain(
+            LAST_COMPRESS_KEEP_RECENT,
+            Settings::lastCompressKeepRecentMessages
+        ) { copy(lastCompressKeepRecentMessages = it) },
         uuid(FAST_MODEL, Settings::fastModelId) { copy(fastModelId = it) },
         reasoningLevel(FAST_MODEL_REASONING_LEVEL, Settings::fastModelReasoningLevel) {
             copy(fastModelReasoningLevel = it)
@@ -201,7 +209,10 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         plain(COMPRESS_PROMPT, Settings::compressPrompt) { copy(compressPrompt = it) },
         plain(GROUP_COMPRESS_PROMPT, Settings::groupCompressPrompt) { copy(groupCompressPrompt = it) },
         json(MEMORY_GROUPS, Settings::memoryGroups) { copy(memoryGroups = it) },
-        plain(LOADING_ANIMATION_HINT_DISMISSED, Settings::loadingAnimationHintDismissed) { copy(loadingAnimationHintDismissed = it) },
+        plain(
+            LOADING_ANIMATION_HINT_DISMISSED,
+            Settings::loadingAnimationHintDismissed
+        ) { copy(loadingAnimationHintDismissed = it) },
         plain(BROWSER_DESKTOP_MODE, Settings::browserDesktopMode) { copy(browserDesktopMode = it) },
         json(BROWSER_TOOLS_DISABLED, Settings::browserToolsDisabled) { copy(browserToolsDisabled = it) },
         plain(BROWSER_TOOL_TIMEOUT_MS, Settings::browserToolTimeoutMs) { copy(browserToolTimeoutMs = it) },
@@ -211,18 +222,40 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         json(GROUPS, Settings::groups) { copy(groups = it) },
         json(GROUP_TAGS, Settings::groupTags) { copy(groupTags = it) },
         json(PULSE, Settings::pulse) { copy(pulse = it) },
-        SettingsField(UI_MODE, Settings::uiMode, { copy(uiMode = it) },
-            encode = { it.name }, decode = ::uiModeOf),
-        SettingsField(CHARACTER_ID, Settings::characterId, { copy(characterId = it) },
-            encode = { it?.toString() }, decode = { Uuid.parseOrNull(it) }),
+        SettingsField(
+            UI_MODE,
+            Settings::uiMode,
+            { copy(uiMode = it) },
+            encode = { it.name },
+            decode = ::uiModeOf
+        ),
+        SettingsField(
+            CHARACTER_ID,
+            Settings::characterId,
+            { copy(characterId = it) },
+            encode = { it?.toString() },
+            decode = { Uuid.parseOrNull(it) }
+        ),
         json(CHARACTERS, Settings::characters) { copy(characters = it) },
         json(DELETED_CHARACTER_IDS, Settings::deletedCharacterIds) { copy(deletedCharacterIds = it) },
         json(CHARACTER_PERSONAS, Settings::characterPersonas) { copy(characterPersonas = it) },
         json(STYLE_PACKS, Settings::stylePacks) { copy(stylePacks = it) },
-        SettingsField(CHARACTER_MIGRATION_STATE, Settings::characterMigrationState, { copy(characterMigrationState = it) },
-            encode = { it.name }, decode = { raw -> CharacterMigrationState.entries.find { it.name == raw } ?: CharacterMigrationState.NOT_ASKED }),
-        plain(CHARACTER_MIGRATION_PROMPTED, Settings::characterMigrationPrompted) { copy(characterMigrationPrompted = it) },
+        SettingsField(
+            CHARACTER_MIGRATION_STATE,
+            Settings::characterMigrationState,
+            { copy(characterMigrationState = it) },
+            encode = { it.name },
+            decode = { raw ->
+                CharacterMigrationState.entries.find { it.name == raw }
+                    ?: CharacterMigrationState.NOT_ASKED
+            }
+        ),
+        plain(
+            CHARACTER_MIGRATION_PROMPTED,
+            Settings::characterMigrationPrompted
+        ) { copy(characterMigrationPrompted = it) },
         plain(LAST_RUN_VERSION_CODE, Settings::lastRunVersionCode) { copy(lastRunVersionCode = it) },
+        plain(CHARACTER_ROLLBACK_VERSION, Settings::characterRollbackVersion) { copy(characterRollbackVersion = it) },
 
         // 赞助提醒
         plain(SPONSOR_ALERT_DISMISSED_AT, Settings::sponsorAlertDismissedAt) { copy(sponsorAlertDismissedAt = it) },

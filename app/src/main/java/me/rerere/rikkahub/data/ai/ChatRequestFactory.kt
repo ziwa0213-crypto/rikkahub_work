@@ -194,7 +194,7 @@ class ChatRequestFactory(
             } else conversation.customSystemPrompt.takeIf { assistantOverride == null },
             workspaceCwd = conversation.workspaceCwd,
             memories = if (assistant.enableMemory) memoryRepository.getFiles(resolvedMemoryScope) else emptyList(),
-            rowMemories = if (assistant.enableMemory && !roleOwned) memoryRepository.getRowMemories(resolvedMemoryScope) else emptyList(),
+            rowMemories = if (assistant.enableMemory) memoryRepository.getRowMemories(resolvedMemoryScope) else emptyList(),
             referencedMemories = if (roleOwned && assistant.enableMemory) {
                 val valid = settings.assistants.map { it.memoryId }.toSet() +
                     MemoryRepository.GLOBAL_MEMORY_ID + settings.memoryGroups.map { MemoryRepository.GROUP_MEMORY_PREFIX + it.id }

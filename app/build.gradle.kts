@@ -33,8 +33,8 @@ android {
         applicationId = "me.rerere.rikkahub"
         minSdk = 26
         targetSdk = 37
-        versionCode = 211
-        versionName = "3.3.1-work.2"
+        versionCode = 212
+        versionName = "3.3.1-work.3"
 
         // Filter dependency translations as well as the app's own resources.
         resourceConfigurations += listOf("en", "zh-rCN", "zh-rTW")
@@ -166,7 +166,9 @@ androidComponents {
     }
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.outputs.forEach { output ->
-            output.enabled.set(output.filters.none { it.filterType == FilterConfiguration.FilterType.ABI } || output.filters.any {
+            output.enabled.set(output.filters.none {
+                it.filterType == FilterConfiguration.FilterType.ABI
+            } || output.filters.any {
                 it.filterType == FilterConfiguration.FilterType.ABI && it.identifier == "arm64-v8a"
             })
         }

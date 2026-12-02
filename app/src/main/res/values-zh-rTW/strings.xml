@@ -2880,4 +2880,6 @@
   <string name="character_regex_disabled">已停用</string>
   <string name="character_numeric_invalid">請輸入範圍內的整數</string>
   <string name="character_add_tag">新增標籤</string>
+  <string name="character_memory_title">記憶</string>
+  <string name="character_memory_page_desc">逐條記憶、記憶檔案與設定</string>
 </resources>

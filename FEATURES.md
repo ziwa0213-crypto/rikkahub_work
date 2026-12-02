@@ -1,5 +1,15 @@
 # RikkaHub 二次开发功能台账
 
+## [F024 合并修正与新签名交付] 2026-12-01（3.3.1-work.3 / 212）
+
+- 基线5519134e，叠加角色发送静默失败修正、补充五独立记忆页、自动角色回滚及新正式签名；本批改动未提交，不推送/tag/发布。维护者明确授权三个Release和源码ZIP，DB34及原应用身份保持。
+- StMacroTransformer只修outlet的右花括号转义；ChatService两个发送/生成边界增加Throwable失败回执，并保留取消与变量落盘。新增JVM outlet回归与Android ICU仪器测试源码，是否实机运行以DELIVERY为准。
+- 新CharacterMemoryPage复用助手现有两个internal页签，保持角色ID作用域、文件版本校验、多选删除和整行参考记忆开关；CharacterDetailPage只留导航入口。ChatRequestFactory只移除逐条记忆的角色排除条件；转移第三步加载后默认全选文件与逐条记忆。三语各+2。
+- 新CharacterRollback在设置加载后、首屏路由记忆前串行执行，备份原角色后将启用人格转换为同ID助手；设置写入等待完成，并在失败时显示重试。并发角色编辑重取备份，已有助手不改；空角色仅写版本、marker≥1幂等。Settings/PreferencesStore/SettingsFields同步新增默认0字段；记忆仓库、会话表、scope与schema保持。
+- 用户升级说明必须醒目要求逐个工作区打包导出、完整导出应用数据与文件、核对备份，再卸载旧版安装新版并恢复；rootfs需重装。首次启动或恢复旧211备份后的启动会把角色转为同ID工作助手并清空角色列表，原会话继续保留。
+- 新签名公共信息和人工迁移清单见二次开发/发布准备；私钥与密码不入仓库/交付包。代码回滚不能撤销已运行的角色设置转换，也不能恢复手机卸载的数据；先保留旧版完整备份。恢复旧备份会重新按marker决定是否转换。
+- 编译、完整JVM、Lint、三APK证书/版本/ABI/CRC及源码验证证据集中到根DELIVERY指定目录；只构建GitHub渠道，不生成Play/AAB。Android ICU源码集被既有测试API错误阻塞，视觉、真实模型及手机备份恢复仅在有实际记录时才算已验收。
+
 ## [F024 角色设置页入口精简] 2026-11-26（3.3.1-work.2 / 211）
 
 - 仅CharacterPage.kt：顶栏复用character_transfer并导航Screen.CharacterTransfer，删除正文完整模式/转移Row及其后空行，只移除ModeSwitcher、orderedModes、selectedGroup三个import。其余代码逐字保留，三语strings、版本和DB34未改；覆盖下方补充四保留模式行/世界书顶栏的历史口径。

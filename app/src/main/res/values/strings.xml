@@ -2879,4 +2879,6 @@ Modified: %2$s</string>
   <string name="character_regex_disabled">Disabled</string>
   <string name="character_numeric_invalid">Enter a whole number in the allowed range</string>
   <string name="character_add_tag">Add tag</string>
+  <string name="character_memory_title">Memory</string>
+  <string name="character_memory_page_desc">Itemized memories, memory files and settings</string>
 </resources>
