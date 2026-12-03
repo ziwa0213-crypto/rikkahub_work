@@ -1961,6 +1961,7 @@
   <string name="memory_file_page_title">Title</string>
   <string name="memory_file_page_edit_warning">Try not to edit memories by hand. Ask the AI in chat to remember or change things for you instead.</string>
   <string name="setting_provider_page_context_length">Context Length</string>
+  <string name="setting_provider_page_context_length_desc">Used for background tasks and context usage display. Model catalog values are estimates; adjust for your provider when needed.</string>
   <string name="setting_provider_page_context_length_custom">Custom</string>
   <string name="setting_media_page_asset_storage">Asset Storage</string>
   <string name="translator_page_error">Translation failed</string>
@@ -2881,4 +2882,29 @@ Modified: %2$s</string>
   <string name="character_add_tag">Add tag</string>
   <string name="character_memory_title">Memory</string>
   <string name="character_memory_page_desc">Itemized memories, memory files and settings</string>
+  <string name="done">Done</string>
+  <string name="character_name_required">Please enter a character name</string>
+  <string name="character_style_notes_title">Style notes</string>
+  <string name="character_style_notes_count">%1$d/%2$d rules</string>
+  <string name="character_style_notes_add">Add a rule</string>
+  <string name="character_style_notes_refine">Refine from recent conversation</string>
+  <string name="character_style_notes_drag_hint">Long press a rule card to reorder it.</string>
+  <string name="character_style_notes_undo">Undo last change</string>
+  <string name="character_style_notes_updated">Last updated: %1$s</string>
+  <string name="character_style_notes_candidate">Suggested rule</string>
+  <string name="character_style_notes_accept">Accept</string>
+  <string name="character_style_notes_reject">Reject</string>
+  <string name="character_style_notes_limit">At most %1$d characters per rule; longer text is truncated.</string>
+  <string name="character_style_notes_enabled">Inject style rules</string>
+  <string name="character_style_notes_interval">Refine every N turns (0–50)</string>
+  <string name="character_style_notes_interval_desc">0 disables this feature. When enabled, every N user turns make one extra fast-model request, falling back to the chat model if not configured.</string>
+  <string name="character_style_notes_no_candidates">No new style rules found, or no recent conversation or model is available.</string>
+  <string name="character_style_notes_accepted">Accepted %1$d rules</string>
+  <string name="character_style_notes_recent">Last %1$d messages</string>
+  <string name="character_style_notes_refine_desc">Uses text from the most recently updated conversation of this character. Makes one extra fast-model request, falling back to the chat model if not configured. Choose the message range.</string>
+  <string name="backup_page_workspaces">Workspace files</string>
+  <string name="backup_page_workspaces_desc">Only backs up /workspace files in each workspace, not the rootfs. Reinstall the system environment after restore.</string>
+  <string name="backup_page_workspaces_database_hint">Selecting workspace files automatically includes chat records (database). Restore matches ownership and workspace directories by ID, not name.</string>
+  <string name="chat_page_compress_context_budget_exceeded">Compression token budget exceeded (estimated input: %1$d; reserved output: %2$d; background limit: %3$d). No request was sent; the conversation and checkpoints are unchanged. Reduce the compression range or shorten prompts and memory.</string>
+  <string name="chat_page_compress_output_budget_exceeded">The compression summary reached its output limit and may be incomplete. The conversation and checkpoints are unchanged. Reduce the compression range and try again.</string>
 </resources>

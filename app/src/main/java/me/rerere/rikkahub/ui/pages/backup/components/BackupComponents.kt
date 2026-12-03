@@ -61,6 +61,7 @@ import me.rerere.hugeicons.stroke.CloudUpload
 import me.rerere.hugeicons.stroke.Connect
 import me.rerere.hugeicons.stroke.FileZip
 import me.rerere.hugeicons.stroke.Tick01
+import me.rerere.rikkahub.data.sync.withWorkspaceDatabaseDependency
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
 import me.rerere.rikkahub.ui.components.ui.CardGroup
@@ -98,15 +99,19 @@ internal fun <T> CardGroupScope.backupContentItem(
     options: List<T>,
     selected: List<T>,
     onChange: (List<T>) -> Unit,
+    database: T,
+    workspaces: T,
     label: @Composable (T) -> String,
 ) = formItem(
     headlineContent = { Text(stringResource(R.string.backup_page_backup_items)) },
 ) {
     ConnectedMultiChoiceButtons(
         options = options,
-        selected = selected,
+        selected = selected.withWorkspaceDatabaseDependency(database, workspaces),
+        optionEnabled = { it != database || workspaces !in selected },
         onToggle = { option, checked ->
-            onChange(if (checked) selected + option else selected - option)
+            val next = if (checked) selected + option else selected - option
+            onChange(next.withWorkspaceDatabaseDependency(database, workspaces))
         },
     ) { option, isSelected ->
         ConnectedChoiceLabel(

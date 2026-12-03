@@ -1,6 +1,6 @@
 package me.rerere.rikkahub.ui.pages.character
 
-import androidx.activity.compose.BackHandler
+import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +21,6 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,9 +40,6 @@ import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.Brain02
-import me.rerere.hugeicons.stroke.Cancel01
-import me.rerere.hugeicons.stroke.Delete01
-import me.rerere.hugeicons.stroke.Moon02
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
@@ -53,6 +49,7 @@ import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.Character
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
+import me.rerere.rikkahub.data.repository.migratedRowMemoryFileContent
 import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -63,10 +60,8 @@ import me.rerere.rikkahub.ui.components.ui.PagerTabs
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
-import me.rerere.rikkahub.ui.pages.assistant.detail.ItemizedMemoryTab
 import me.rerere.rikkahub.ui.pages.assistant.detail.MemoryFilesTab
 import me.rerere.rikkahub.ui.theme.CustomColors
-import me.rerere.ui.components.RikkaConfirmDialog
 import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 
@@ -75,7 +70,6 @@ private enum class CharacterMemoryTab(
     @param:StringRes private val labelRes: Int,
 ) : PagerTab {
     MEMORY(HugeIcons.Brain02, R.string.assistant_page_tab_memory),
-    DREAMING(HugeIcons.Moon02, R.string.memory_dream_title),
     SETTINGS(HugeIcons.Settings03, R.string.settings);
 
     override val label: String
@@ -103,17 +97,13 @@ internal fun CharacterMemoryPage(id: String) {
     val memory: MemoryRepository = koinInject()
     val consolidation: MemoryConsolidationScheduler = koinInject()
     val scopeKey = character.id.toString()
-    val rowFlow = remember(memory, scopeKey) { memory.getRowMemoriesFlow(scopeKey) }
     val fileFlow = remember(memory, scopeKey) { memory.getFilesFlow(scopeKey) }
     val statusFlow = remember(consolidation, scopeKey) { consolidation.statusOf(scopeKey) }
-    val rows by rowFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val files by fileFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val status by statusFlow.collectAsStateWithLifecycle(initialValue = MemoryConsolidationStatus())
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState { CharacterMemoryTab.entries.size }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var selectedIds by remember(scopeKey) { mutableStateOf(emptySet<Int>()) }
-    var pendingDeleteIds by remember(scopeKey) { mutableStateOf<Set<Int>?>(null) }
     var error by remember(scopeKey) { mutableStateOf<String?>(null) }
     val missingMessage = stringResource(R.string.memory_file_page_missing)
     val retryMessage = stringResource(R.string.error_title_operation) + " · " +
@@ -139,54 +129,60 @@ internal fun CharacterMemoryPage(id: String) {
         }
     }
 
-    BackHandler(enabled = selectedIds.isNotEmpty()) { selectedIds = emptySet() }
-    LaunchedEffect(rows) {
-        selectedIds = selectedIds.intersect(rows.mapTo(mutableSetOf()) { it.id })
-    }
-    LaunchedEffect(pagerState.currentPage, character.enableMemory) {
-        if (!character.enableMemory || pagerState.currentPage != CharacterMemoryTab.MEMORY.ordinal) {
-            selectedIds = emptySet()
+    LaunchedEffect(scopeKey, settings.characterMemoryFileMigrated) {
+        if (scopeKey in settings.characterMemoryFileMigrated) return@LaunchedEffect
+        try {
+            val legacyRows = memory.getRowMemories(scopeKey)
+            if (legacyRows.isNotEmpty()) {
+                val existing = memory.getFile(scopeKey, "/memory.md")
+                val content = migratedRowMemoryFileContent(existing?.content, legacyRows)
+                if (content != null) {
+                    when (val result = memory.writeTransferredFile(
+                        assistantId = scopeKey,
+                        path = "/memory.md",
+                        content = content,
+                        ifVersion = existing?.version ?: MemoryRepository.NEW_FILE_VERSION,
+                    )) {
+                        is MemoryWriteResult.Success -> Unit
+                        is MemoryWriteResult.Conflict -> throw IllegalStateException(retryMessage)
+                        is MemoryWriteResult.Rejected -> throw IllegalStateException(result.reason)
+                    }
+                }
+                try {
+                    memory.deleteRowMemories(scopeKey, legacyRows.map { it.id })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The file is committed; keep the migration marker to avoid appending twice.
+                    Log.e("CharacterMemoryMigration", "Failed to remove migrated rows for $scopeKey", e)
+                }
+            }
+            store.update { current ->
+                if (scopeKey in current.characterMemoryFileMigrated) current
+                else current.copy(characterMemoryFileMigrated = current.characterMemoryFileMigrated + scopeKey)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.localizedMessage ?: e.javaClass.simpleName
         }
     }
 
     Scaffold(
         topBar = {
-            if (selectedIds.isNotEmpty() && pagerState.currentPage == CharacterMemoryTab.MEMORY.ordinal) {
-                val allIds = rows.mapTo(mutableSetOf()) { it.id }
-                TopAppBar(
-                    title = { Text(stringResource(R.string.assistant_page_memory_selected_count, selectedIds.size)) },
-                    navigationIcon = {
-                        IconButton(onClick = { selectedIds = emptySet() }) {
-                            Icon(HugeIcons.Cancel01, contentDescription = stringResource(R.string.cancel))
+            LargeFlexibleTopAppBar(
+                title = { Text(stringResource(R.string.character_memory_title)) },
+                navigationIcon = { BackButton() },
+                actions = {
+                    if (character.enableMemory && pagerState.currentPage == CharacterMemoryTab.MEMORY.ordinal) {
+                        IconButton(onClick = { nav.navigate(Screen.MemoryFile(scopeKey)) }) {
+                            Icon(HugeIcons.Add01, contentDescription = stringResource(R.string.add))
                         }
-                    },
-                    actions = {
-                        TextButton(onClick = { selectedIds = if (selectedIds.containsAll(allIds)) emptySet() else allIds }) {
-                            Text(stringResource(if (selectedIds.containsAll(allIds)) {
-                                R.string.media_creation_page_deselect_all
-                            } else R.string.memory_picker_select_all))
-                        }
-                        IconButton(onClick = { pendingDeleteIds = selectedIds }) {
-                            Icon(HugeIcons.Delete01, contentDescription = stringResource(R.string.delete))
-                        }
-                    },
-                    colors = CustomColors.topBarColors,
-                )
-            } else {
-                LargeFlexibleTopAppBar(
-                    title = { Text(stringResource(R.string.character_memory_title)) },
-                    navigationIcon = { BackButton() },
-                    actions = {
-                        if (character.enableMemory && pagerState.currentPage == CharacterMemoryTab.DREAMING.ordinal) {
-                            IconButton(onClick = { nav.navigate(Screen.MemoryFile(scopeKey)) }) {
-                                Icon(HugeIcons.Add01, contentDescription = stringResource(R.string.add))
-                            }
-                        }
-                    },
-                    scrollBehavior = scrollBehavior,
-                    colors = CustomColors.topBarColors,
-                )
-            }
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+                colors = CustomColors.topBarColors,
+            )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = CustomColors.topBarColors.containerColor,
@@ -211,16 +207,7 @@ internal fun CharacterMemoryPage(id: String) {
                     return@HorizontalPager
                 }
                 when (tab) {
-                    CharacterMemoryTab.MEMORY -> ItemizedMemoryTab(
-                        memoryScope = scopeKey,
-                        memories = rows,
-                        selectedIds = selectedIds,
-                        onSelectedIdsChange = { selectedIds = it },
-                        onAdd = { content -> runOperation { memory.addRowMemory(scopeKey, content) } },
-                        onUpdate = { row -> runOperation { memory.updateRowMemory(scopeKey, row.id, row.content) } },
-                        onRequestDelete = { pendingDeleteIds = it },
-                    )
-                    CharacterMemoryTab.DREAMING -> MemoryFilesTab(
+                    CharacterMemoryTab.MEMORY -> MemoryFilesTab(
                         memories = files,
                         consolidation = status.takeIf { character.enableMemory },
                         onOrganizeMemory = { consolidation.organize(scopeKey) },
@@ -245,22 +232,6 @@ internal fun CharacterMemoryPage(id: String) {
         }
     }
 
-    RikkaConfirmDialog(
-        show = pendingDeleteIds != null,
-        title = stringResource(R.string.confirm_delete),
-        confirmText = stringResource(R.string.confirm),
-        dismissText = stringResource(R.string.cancel),
-        onConfirm = {
-            pendingDeleteIds?.let { ids -> runOperation {
-                memory.deleteRowMemories(scopeKey, ids.toList())
-                selectedIds = selectedIds - ids
-            } }
-            pendingDeleteIds = null
-        },
-        onDismiss = { pendingDeleteIds = null },
-    ) {
-        Text(stringResource(R.string.assistant_page_memory_delete_selected_confirm, pendingDeleteIds?.size ?: 0))
-    }
     error?.let { message ->
         AlertDialog(
             onDismissRequest = { error = null },

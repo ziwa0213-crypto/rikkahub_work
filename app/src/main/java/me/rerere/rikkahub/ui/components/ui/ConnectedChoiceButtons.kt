@@ -70,6 +70,7 @@ fun <T> ConnectedMultiChoiceButtons(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     minHeight: Dp = 48.dp,
+    optionEnabled: (T) -> Boolean = { true },
     content: @Composable (option: T, selected: Boolean) -> Unit,
 ) {
     ConnectedButtons(
@@ -82,6 +83,7 @@ fun <T> ConnectedMultiChoiceButtons(
         modifier = modifier,
         containerColor = containerColor,
         minHeight = minHeight,
+        optionEnabled = optionEnabled,
         content = content,
     )
 }
@@ -96,6 +98,7 @@ private fun <T> ConnectedButtons(
     modifier: Modifier,
     containerColor: Color,
     minHeight: Dp,
+    optionEnabled: (T) -> Boolean = { true },
     content: @Composable (option: T, selected: Boolean) -> Unit,
 ) {
     Row(
@@ -110,6 +113,7 @@ private fun <T> ConnectedButtons(
             )
             ToggleButton(
                 checked = selected,
+                enabled = optionEnabled(option),
                 onCheckedChange = { onClick(option, selected) },
                 modifier = Modifier
                     .weight(weight)

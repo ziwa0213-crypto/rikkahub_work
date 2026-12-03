@@ -10,6 +10,7 @@ import me.rerere.rikkahub.data.db.entity.ConversationEntity
 import me.rerere.rikkahub.data.db.entity.MessageNodeEntity
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -107,12 +108,25 @@ class MessageNodeStatsTest {
     @Test
     fun groupMessagesAreStoredButExcludedFromChatStats() = runBlocking {
         val groupAssistant = me.rerere.rikkahub.data.model.GROUP_CHAT_ASSISTANT_ID.toString()
-        database.conversationDao().insert(ConversationEntity(id = "group", assistantId = groupAssistant,
-            title = "Group", nodes = "[]", createAt = 0, updateAt = 0, chatSuggestions = "[]", isPinned = false))
+        database.conversationDao().insert(ConversationEntity(
+            id = "group",
+            assistantId = groupAssistant,
+            title = "Group",
+            nodes = "[]",
+            createAt = 0,
+            updateAt = 0,
+            chatSuggestions = "[]",
+            isPinned = false
+        ))
         val messages = """[{"role":"user","createdAt":"2026-10-09T09:00:00","usage":{"promptTokens":10}}]"""
         insertMessages(messages)
-        dao.insert(MessageNodeEntity(id = "group-node", conversationId = "group", nodeIndex = 0,
-            messages = messages, selectIndex = 0))
+        dao.insert(MessageNodeEntity(
+            id = "group-node",
+            conversationId = "group",
+            nodeIndex = 0,
+            messages = messages,
+            selectIndex = 0
+        ))
         assertEquals(2, dao.getTokenStats().totalMessages)
         assertEquals(MessageTokenStats(1, 10, 0, 0), dao.getTokenStats(groupAssistant))
         assertEquals(listOf(MessageDayCount("2026-10-09", 1)), dao.getMessageCountPerDay("2026-10-09", groupAssistant))
@@ -120,17 +134,29 @@ class MessageNodeStatsTest {
     }
 
     @Test
-    fun legacyGroupMemoryMovesWithoutChangingIdsOrOtherScopes() = runBlocking {
-        val memoryDao = database.memoryDao()
+    fun legacyGroupMemoryTransferUsesCurrentDaoWithoutChangingOtherScopes() = runBlocking {
+        // Row memory is now in MemoryEntityDAO. Transfers recreate target rows; IDs are not retained.
+        val memoryDao = database.memoryEntityDao()
         val old = "grp:group"
         val target = "grp:group:conversation"
-        val id = memoryDao.insertMemory(me.rerere.rikkahub.data.db.entity.MemoryEntity(assistantId = old, content = "legacy")).toInt()
-        memoryDao.insertMemory(me.rerere.rikkahub.data.db.entity.MemoryEntity(assistantId = "other", content = "keep"))
-        memoryDao.moveMemoryScope(old, target)
-        memoryDao.moveMemoryScope(old, target)
-        assertEquals(emptyList<me.rerere.rikkahub.data.db.entity.MemoryEntity>(), memoryDao.getMemoriesOfAssistant(old))
-        assertEquals(target, memoryDao.getMemoryById(id)?.assistantId)
-        assertEquals(1, memoryDao.getMemoriesOfAssistant(target).size)
-        assertEquals("keep", memoryDao.getMemoriesOfAssistant("other").single().content)
+        val originalId = memoryDao.insertMemory(
+            me.rerere.rikkahub.data.db.entity.MemoryEntity(assistantId = old, content = "legacy")
+        ).toInt()
+        val otherId = memoryDao.insertMemory(
+            me.rerere.rikkahub.data.db.entity.MemoryEntity(assistantId = "other", content = "keep")
+        ).toInt()
+        val existingId = memoryDao.insertMemory(
+            me.rerere.rikkahub.data.db.entity.MemoryEntity(assistantId = target, content = "existing")
+        ).toInt()
+        memoryDao.transferRows(old, target, ids = null, move = true)
+        memoryDao.transferRows(old, target, ids = null, move = true)
+        assertTrue(memoryDao.getMemoriesOfAssistant(old).isEmpty())
+        assertEquals(null, memoryDao.getMemoryById(originalId))
+        val transferred = memoryDao.getMemoriesOfAssistant(target)
+        assertEquals(listOf("existing", "legacy"), transferred.map { it.content })
+        assertEquals(existingId, transferred.first().id)
+        assertTrue(transferred.last().id != originalId)
+        assertEquals(otherId, memoryDao.getMemoriesOfAssistant("other").single().id)
+        assertEquals("keep", memoryDao.getMemoryById(otherId)?.content)
     }
 }

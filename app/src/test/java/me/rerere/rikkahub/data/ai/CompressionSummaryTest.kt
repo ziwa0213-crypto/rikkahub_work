@@ -1,10 +1,13 @@
 package me.rerere.rikkahub.data.ai
 
 import me.rerere.ai.core.MessageRole
+import me.rerere.ai.provider.TextGenerationResult
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CompressionSummaryTest {
@@ -12,6 +15,41 @@ class CompressionSummaryTest {
         role = MessageRole.ASSISTANT,
         parts = parts.toList(),
     )
+
+    @Test
+    fun `token capped output is not a complete compression summary`() {
+        for (reason in listOf(
+            "length",
+            "max_tokens",
+            "MAX_TOKENS",
+            "max_output_tokens",
+            "max_completion_tokens",
+            "incomplete"
+        )) {
+            assertTrue(
+                TextGenerationResult(
+                    "id",
+                    "model",
+                    reply(UIMessagePart.Text("partial summary")),
+                    reason
+                ).reachedOutputTokenLimit()
+            )
+        }
+    }
+
+    @Test
+    fun `normal completion and absent finish reasons remain compatible`() {
+        for (reason in listOf(null, "stop", "end_turn", "STOP")) {
+            assertFalse(
+                TextGenerationResult(
+                    "id",
+                    "model",
+                    reply(UIMessagePart.Text("summary")),
+                    reason
+                ).reachedOutputTokenLimit()
+            )
+        }
+    }
 
     @Test
     fun `plain text reply is the summary`() {
@@ -33,7 +71,9 @@ class CompressionSummaryTest {
 
     @Test
     fun `inline think tags are stripped`() {
-        val summary = reply(UIMessagePart.Text("<think>planning the summary</think>\n[Summary of previous conversation]"))
+        val summary = reply(
+            UIMessagePart.Text("<think>planning the summary</think>\n[Summary of previous conversation]")
+        )
             .compressionSummaryOrNull()
 
         assertEquals("[Summary of previous conversation]", summary)

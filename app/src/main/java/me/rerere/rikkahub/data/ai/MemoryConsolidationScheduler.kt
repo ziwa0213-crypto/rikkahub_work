@@ -48,6 +48,8 @@ data class MemoryConsolidationRun(
     /** 这次整理花了多久，由调度器填 */
     val duration: Duration = Duration.ZERO,
     val error: String? = null,
+    /** Budget skips are latched like failures, but automatic skips stay out of user-facing status. */
+    internal val contextBudgetExceeded: Boolean = false,
 ) {
     val hasChanges: Boolean get() = changedPaths.isNotEmpty() || deletedPaths.isNotEmpty()
 }
@@ -248,7 +250,10 @@ class MemoryConsolidationScheduler(
             }
         } finally {
             hold.close()
-            updateStatus(memoryId) { it.copy(running = false, lastRun = run ?: it.lastRun) }
+            updateStatus(memoryId) {
+                val visibleRun = run?.takeUnless { !manual && it.contextBudgetExceeded }
+                it.copy(running = false, lastRun = visibleRun ?: it.lastRun)
+            }
         }
         run
     }
@@ -264,6 +269,14 @@ class MemoryConsolidationScheduler(
             worker.consolidate(memoryId, ids, fullReview)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: BackgroundContextBudgetExceeded) {
+            MemoryConsolidationRun(
+                memoryId = memoryId,
+                finishedAt = System.currentTimeMillis(),
+                fullReview = fullReview,
+                error = e.message ?: e.toString(),
+                contextBudgetExceeded = true,
+            )
         } catch (e: Exception) {
             MemoryConsolidationRun(
                 memoryId = memoryId,

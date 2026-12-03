@@ -194,14 +194,19 @@ fun ImportExportTab(
         ) {
             backupContentItem(
                 options = WebDavConfig.BackupItem.entries,
+                database = WebDavConfig.BackupItem.DATABASE,
+                workspaces = WebDavConfig.BackupItem.WORKSPACES,
                 selected = selectedBackupItems,
                 onChange = { vm.updateLocalBackupItems(it) },
             ) { item ->
                 when (item) {
                     WebDavConfig.BackupItem.DATABASE -> stringResource(R.string.backup_page_chat_records)
                     WebDavConfig.BackupItem.FILES -> stringResource(R.string.backup_page_files)
+                    WebDavConfig.BackupItem.WORKSPACES -> stringResource(R.string.backup_page_workspaces)
                 }
             }
+            item(headlineContent = { Text(stringResource(R.string.backup_page_workspaces_desc)) },
+                supportingContent = { Text(stringResource(R.string.backup_page_workspaces_database_hint)) })
             item(
                 onClick = if (!isExporting) {
                     {

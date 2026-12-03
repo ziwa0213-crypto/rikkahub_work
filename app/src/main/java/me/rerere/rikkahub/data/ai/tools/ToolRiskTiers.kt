@@ -20,6 +20,7 @@ private val DEFAULT_TIER = ToolTier.L3_REWRITE
 
 // HITL tools must be intercepted by the approval flow because their execute path is not callable directly.
 private val HITL_TOOLS = setOf("ask_user")
+
 // External SMS sending is always an explicit human decision, including AllowAll.
 private val ALWAYS_CONFIRM_TOOLS = setOf("send_sms")
 
@@ -40,6 +41,7 @@ private val TIERS: Map<String, (JsonElement) -> ToolTier> = mapOf(
     "ask_user" to { _ -> ToolTier.L1_SELF },
     "calendar_create" to { _ -> ToolTier.L2_CREATE },
     "set_alarm" to { _ -> ToolTier.L2_CREATE },
+    "character_style_note" to { _ -> ToolTier.L2_CREATE },
     "calendar_delete" to { _ -> ToolTier.L3_REWRITE },
     "eval_javascript" to { _ -> ToolTier.L3_REWRITE },
     "workspace_read_file" to { _ -> ToolTier.L1_SELF },

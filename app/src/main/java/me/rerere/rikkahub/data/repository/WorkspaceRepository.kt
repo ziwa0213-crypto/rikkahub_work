@@ -20,6 +20,7 @@ import me.rerere.rikkahub.data.model.SshJumpHostSettings
 import me.rerere.rikkahub.data.model.SshWorkspaceDraft
 import me.rerere.rikkahub.data.model.SshWorkspaceSettings
 import me.rerere.rikkahub.data.model.normalizeGroupData
+import me.rerere.rikkahub.data.model.WorkspaceOwnerScope
 import me.rerere.rikkahub.data.model.WorkspaceStorageMount
 import me.rerere.rikkahub.data.model.normalizeStorageMountPath
 import me.rerere.rikkahub.utils.JsonInstant
@@ -103,6 +104,14 @@ class WorkspaceRepository private constructor(
                 }
                 workspaces = dao.getAll()
             }
+            val pulses = workspaces.filter { it.owner == WorkspaceOwnerScope.PULSE.value }
+                .sortedWith(compareBy<WorkspaceEntity> { it.createdAt }.thenBy { it.id })
+            if (pulses.size > 1) {
+                // Already under lifecycleMutex: do not call setOwner(), which takes the same lock.
+                pulses.drop(1).forEach { dao.upsert(it.copy(owner = null)) }
+                logIntegrityWarning("Converged ${pulses.size} Pulse workspaces; kept ${pulses.first().id}, others unassigned")
+                workspaces = dao.getAll()
+            }
             updateSettings { settings ->
                 settings.normalizeGroupData(workspaces.map { it.id }.toSet())
             }
@@ -110,7 +119,7 @@ class WorkspaceRepository private constructor(
                 if (!workspace.capabilities().localFiles) continue
                 val dir = manager.workspaceDir(workspace.root)
                 if (!dir.exists()) {
-                    Log.w(TAG, "Workspace directory missing, marking as broken: id=${workspace.id}, root=${workspace.root}")
+                    logIntegrityWarning("Workspace directory missing, marking as broken: id=${workspace.id}, root=${workspace.root}")
                     if (workspace.shellStatus != WorkspaceShellStatus.BROKEN.name) {
                         updateShellState(workspace.id, WorkspaceShellStatus.BROKEN.name)
                     }
@@ -120,12 +129,15 @@ class WorkspaceRepository private constructor(
                         workspace.shellStatus == WorkspaceShellStatus.INSTALLING.name) &&
                     !manager.hasRootfs(workspace.root)
                 ) {
-                    Log.w(TAG, "Rootfs missing, resetting shell status: id=${workspace.id}")
+                    logIntegrityWarning("Rootfs missing, resetting shell status: id=${workspace.id}")
                     updateShellState(workspace.id, WorkspaceShellStatus.DISABLED.name)
                 }
             }
         }
     }
+
+    // Diagnostics must not stop an integrity repair (including on a host JVM without Android Log).
+    private fun logIntegrityWarning(message: String) { runCatching { Log.w(TAG, message) } }
 
     suspend fun getById(id: String): WorkspaceEntity? = withContext(Dispatchers.IO) {
         dao.getById(id)
@@ -164,6 +176,11 @@ class WorkspaceRepository private constructor(
         withContext(Dispatchers.IO) {
             lifecycleMutex.withLock {
                 require(owner == null || me.rerere.rikkahub.data.model.WorkspaceOwnerScope.entries.any { it.value == owner }) { "Invalid workspace owner" }
+                if (owner == WorkspaceOwnerScope.PULSE.value) {
+                    dao.getAll().filter { it.owner == WorkspaceOwnerScope.PULSE.value }
+                        .minWithOrNull(compareBy<WorkspaceEntity> { it.createdAt }.thenBy { it.id })
+                        ?.let { return@withLock it }
+                }
                 val finalName = name.trim().ifBlank { "Workspace" }
                 require(!isNameTaken(finalName, excludeId = null)) {
                     "Workspace name already exists: $finalName"

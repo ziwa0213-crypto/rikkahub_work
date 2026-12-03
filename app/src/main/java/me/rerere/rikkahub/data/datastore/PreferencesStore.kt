@@ -206,6 +206,7 @@ class SettingsStore internal constructor(
         val CHARACTERS = stringPreferencesKey("characters")
         val DELETED_CHARACTER_IDS = stringPreferencesKey("deleted_character_ids")
         val CHARACTER_PERSONAS = stringPreferencesKey("character_personas")
+        val CHARACTER_MEMORY_FILE_MIGRATED = stringPreferencesKey("character_memory_file_migrated")
         val STYLE_PACKS = stringPreferencesKey("character_style_packs")
         val CHARACTER_MIGRATION_STATE = stringPreferencesKey("character_migration_state")
         val CHARACTER_MIGRATION_PROMPTED = booleanPreferencesKey("character_migration_prompted")

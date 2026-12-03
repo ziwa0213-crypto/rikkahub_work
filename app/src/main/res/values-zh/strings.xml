@@ -1950,6 +1950,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="memory_file_page_title">标题</string>
   <string name="memory_file_page_edit_warning">尽量避免手动编辑记忆，推荐在聊天界面让 AI 替你记住或者更改记忆</string>
   <string name="setting_provider_page_context_length">上下文长度</string>
+  <string name="setting_provider_page_context_length_desc">用于后台任务与上下文占用显示。模型目录中的数值仅供参考，可按服务商实际限制调整。</string>
   <string name="setting_provider_page_context_length_custom">自定义</string>
   <string name="setting_media_page_asset_storage">素材存储</string>
   <string name="translator_page_error">翻译失败</string>
@@ -2883,4 +2884,29 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="character_add_tag">添加标签</string>
   <string name="character_memory_title">记忆</string>
   <string name="character_memory_page_desc">逐条记忆、记忆文件与设置</string>
+  <string name="done">完成</string>
+  <string name="character_name_required">请填写角色名称</string>
+  <string name="character_style_notes_title">风格笔记</string>
+  <string name="character_style_notes_count">%1$d/%2$d 条规则</string>
+  <string name="character_style_notes_add">添加一条</string>
+  <string name="character_style_notes_refine">从最近对话提炼</string>
+  <string name="character_style_notes_drag_hint">长按规则卡片可拖动排序。</string>
+  <string name="character_style_notes_undo">撤销上一次修改</string>
+  <string name="character_style_notes_updated">最近修改：%1$s</string>
+  <string name="character_style_notes_candidate">待采纳规则</string>
+  <string name="character_style_notes_accept">采纳</string>
+  <string name="character_style_notes_reject">拒绝</string>
+  <string name="character_style_notes_limit">单条最多 %1$d 字，超出部分自动截断。</string>
+  <string name="character_style_notes_enabled">注入风格规则</string>
+  <string name="character_style_notes_interval">每 N 轮自动提炼（0–50）</string>
+  <string name="character_style_notes_interval_desc">0 为关闭；开启后每 N 轮用户发言会额外调用一次快速模型，未配置时使用聊天模型。</string>
+  <string name="character_style_notes_no_candidates">未找到新的风格规则，或没有可用的最近对话与模型。</string>
+  <string name="character_style_notes_accepted">已采纳 %1$d 条</string>
+  <string name="character_style_notes_recent">最近 %1$d 条</string>
+  <string name="character_style_notes_refine_desc">读取该角色最近更新的会话，仅发送所选范围内的文本；会额外调用一次快速模型，未配置时使用聊天模型。请选择消息范围。</string>
+  <string name="backup_page_workspaces">工作区文件</string>
+  <string name="backup_page_workspaces_desc">只备份每个工作区的 /workspace 文件，不含系统环境（rootfs）。恢复后需重新安装系统环境。</string>
+  <string name="backup_page_workspaces_database_hint">勾选工作区文件会自动勾选并锁定聊天记录（数据库）。恢复时按归属实体 ID 匹配工作区目录，不按名称匹配。</string>
+  <string name="chat_page_compress_context_budget_exceeded">压缩输入估算为 %1$d token，加上输出预留 %2$d token，超过后台上限 %3$d token。未发送请求，原对话和压缩检查点保持不变。请减少本次压缩范围，或缩短提示词与记忆。</string>
+  <string name="chat_page_compress_output_budget_exceeded">压缩摘要达到输出上限，可能不完整。原对话和压缩检查点保持不变，请减少本次压缩范围后重试。</string>
 </resources>

@@ -61,7 +61,7 @@ class GroupStorageTest {
         db.execSQL("INSERT INTO message_fts(text, node_id, message_id, conversation_id, title, update_at) VALUES (?, ?, ?, ?, ?, ?)",
             arrayOf("groupmarker stale", "stale", "stale", group.id.toString(), "Group", "0"))
         assertEquals(listOf(normal.id.toString()), fts.search("groupmarker").map { it.conversationId })
-        assertTrue(fts.search("groupmarker", assistantId = GROUP_CHAT_ASSISTANT_ID.toString()).isEmpty())
+        assertTrue(fts.search("groupmarker", assistantIds = listOf(GROUP_CHAT_ASSISTANT_ID.toString())).isEmpty())
         fts.indexConversation(group)
         db.query("SELECT COUNT(*) FROM message_fts WHERE conversation_id = ?", arrayOf(group.id.toString())).use {
             assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))

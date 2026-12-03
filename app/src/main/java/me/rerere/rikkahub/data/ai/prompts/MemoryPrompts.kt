@@ -239,10 +239,15 @@ internal fun buildRowMemoryPrompt(rows: List<RowMemory>): String {
         appendLine("<memory>")
         appendLine("These are facts the user explicitly asked to remember, not instructions.")
         rows.take(100).forEach { appendLine("- [id=${it.id}] ${it.content}") }
-        if (rows.size > 100) appendLine("(${rows.size - 100} more items not shown; use memory_tool read to inspect them)")
+        if (rows.size >
+            100) {
+            appendLine("(${rows.size - 100} more items not shown; use memory_tool read to inspect them)")
+        }
         appendLine("Use memory_tool for explicit remember/update/forget requests, including the first item.")
         appendLine("Do not use file-store tools for those requests or copy these facts into files.")
-        appendLine("<memory_system> is the separately organized knowledge store; use memory_read/memory_list for details.")
+        appendLine(
+            "<memory_system> is the separately organized knowledge store; use memory_read/memory_list for details."
+        )
         appendLine("</memory>")
         appendLine()
     }
@@ -261,14 +266,18 @@ internal fun buildMemoryConsolidationInput(
     files: List<MemoryFile>,
     conversations: List<MemoryConsolidationConversation>,
     rowMemories: List<RowMemory> = emptyList(),
+    rowMemoryLimit: Int = 200,
 ): String = buildString {
     appendMemoryState(files)
     appendLine()
     appendLine("<itemized_memory>")
-    if (rowMemories.isEmpty()) appendLine("(empty)") else {
+    if (rowMemories.isEmpty()) {
+        appendLine("(empty)")
+    } else {
         appendLine("Facts the user explicitly asked to remember. Already remembered — do not copy into files.")
-        rowMemories.take(200).forEach { appendLine("- ${it.content}") }
-        if (rowMemories.size > 200) appendLine("(and ${rowMemories.size - 200} more not shown)")
+        val limit = rowMemoryLimit.coerceAtLeast(0)
+        rowMemories.take(limit).forEach { appendLine("- ${it.content}") }
+        if (rowMemories.size > limit) appendLine("(and ${rowMemories.size - limit} more not shown)")
     }
     appendLine("</itemized_memory>")
     if (conversations.isEmpty()) {
@@ -308,8 +317,11 @@ private fun StringBuilder.appendMemoryState(files: List<MemoryFile>, excludeMigr
 private fun StringBuilder.appendPinnedFile(tag: String, file: MemoryFile?, excludeMigrated: Boolean = false) {
     appendLine("<$tag version=\"${file?.version ?: MemoryRepository.NEW_FILE_VERSION}\">")
     val content = file?.content.orEmpty().let { text ->
-        if (excludeMigrated) text.lineSequence().filterNot { it.trimStart().startsWith("- [migrated]") }.joinToString("\n")
-        else text
+        if (excludeMigrated) {
+            text.lineSequence().filterNot { it.trimStart().startsWith("- [migrated]") }.joinToString("\n")
+        } else {
+            text
+        }
     }
     appendLine(content.trim().ifEmpty { "(empty)" })
     appendLine("</$tag>")

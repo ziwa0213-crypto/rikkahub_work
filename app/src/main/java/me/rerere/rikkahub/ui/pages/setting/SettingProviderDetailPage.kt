@@ -591,6 +591,7 @@ private fun ModelSettingsForm(
             model.copy(
                 modelId = id,
                 displayName = id,
+                contextLength = ModelRegistry.MODEL_CONTEXT_LENGTH.getData(id) ?: model.contextLength,
                 inputModalities = inputModality,
                 outputModalities = outputModality,
                 abilities = abilities
@@ -773,6 +774,7 @@ private fun AddModelButton(
                 val abilities = ModelRegistry.MODEL_ABILITIES.getData(model.modelId)
                 onAddModel(
                     model.copy(
+                        contextLength = ModelRegistry.MODEL_CONTEXT_LENGTH.getData(model.modelId) ?: model.contextLength,
                         inputModalities = inputModalities,
                         outputModalities = outputModalities,
                         abilities = abilities
@@ -789,6 +791,8 @@ private fun AddModelButton(
                             parentProvider.models.none { existing -> existing.modelId == model.modelId }
                         }.map { model ->
                             model.copy(
+                                contextLength = ModelRegistry.MODEL_CONTEXT_LENGTH.getData(model.modelId)
+                                    ?: model.contextLength,
                                 inputModalities = ModelRegistry.MODEL_INPUT_MODALITIES.getData(model.modelId),
                                 outputModalities = ModelRegistry.MODEL_OUTPUT_MODALITIES.getData(model.modelId),
                                 abilities = ModelRegistry.MODEL_ABILITIES.getData(model.modelId)
@@ -1243,6 +1247,11 @@ private fun ModelContextLengthSelector(
     Text(
         stringResource(R.string.setting_provider_page_context_length),
         style = MaterialTheme.typography.titleSmall
+    )
+    Text(
+        stringResource(R.string.setting_provider_page_context_length_desc),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     // null 表示自定义
     ConnectedChoiceButtons(

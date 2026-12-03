@@ -5,15 +5,15 @@ import android.util.Log
 import kotlinx.serialization.json.jsonObject
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.BuiltInTools
+import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.providers.deepseekweb.DeepSeekWebCapabilityRefusalException
 import me.rerere.ai.provider.providers.deepseekweb.DeepSeekWebToolPolicy
-import me.rerere.rikkahub.data.datastore.findProvider
-import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantMode
@@ -41,6 +41,9 @@ internal fun shouldUseExternalWebSearch(assistant: Assistant, model: Model): Boo
 internal fun shouldOfferPhoneUse(allowedByMode: Boolean, model: Model, providers: List<ProviderSetting>): Boolean =
     allowedByMode && model.findProvider(providers, checkOverwrite = false) !is ProviderSetting.DeepSeekWeb &&
         model.findProvider(providers) !is ProviderSetting.DeepSeekWeb
+
+internal fun shouldOfferCharacterStyleNote(mode: AssistantMode, assistantId: Uuid, settings: Settings): Boolean =
+    mode == AssistantMode.ROLE && settings.characters.any { it.id == assistantId }
 
 class InvalidMcpServerNamesException(val names: List<String>) :
     IllegalStateException("Invalid MCP server names: ${names.joinToString(", ")}")
@@ -81,29 +84,62 @@ class ChatToolFactory(
             conversationId = conversationId,
         )
         val tools = buildList {
-            if (assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID) {
-                if (settings.pulse.enableSelfPromptEdit) add(me.rerere.rikkahub.data.ai.tools.pulse.updateHeartbeatPromptTool(settingsStore))
-                if (settings.pulse.enableNotificationReading) add(me.rerere.rikkahub.data.ai.tools.pulse.readNotificationsTool(context, settingsStore))
-                if (settings.pulse.enableSmsReading) add(me.rerere.rikkahub.data.ai.tools.pulse.readSmsTool(context, settingsStore))
-                if (settings.pulse.enableSmsSending) add(me.rerere.rikkahub.data.ai.tools.pulse.sendSmsTool(context, settingsStore))
+            if (shouldOfferCharacterStyleNote(mode, assistant.id, settings)) {
+                add(me.rerere.rikkahub.data.ai.tools.local.buildCharacterStyleNoteTool(assistant.id, settingsStore))
             }
-            if (assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID && settings.pulse.enableScheduledTasks) {
+            if (assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID) {
+                if (settings.pulse.enableSelfPromptEdit) {
+                    add(
+                        me.rerere.rikkahub.data.ai.tools.pulse.updateHeartbeatPromptTool(settingsStore)
+                    )
+                }
+                if (settings.pulse.enableNotificationReading) {
+                    add(
+                        me.rerere.rikkahub.data.ai.tools.pulse.readNotificationsTool(context, settingsStore)
+                    )
+                }
+                if (settings.pulse.enableSmsReading) {
+                    add(
+                        me.rerere.rikkahub.data.ai.tools.pulse.readSmsTool(context, settingsStore)
+                    )
+                }
+                if (settings.pulse.enableSmsSending) {
+                    add(
+                        me.rerere.rikkahub.data.ai.tools.pulse.sendSmsTool(context, settingsStore)
+                    )
+                }
+            }
+            if (assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID &&
+                settings.pulse.enableScheduledTasks) {
                 add(me.rerere.rikkahub.data.ai.tools.pulse.pulseTaskTool(pulseTasks))
             }
             if (assistant.enableMemory) {
                 addAll(buildMemoryTools(memoryRepository, memoryScope ?: assistant.memoryId))
                 // Register even for an empty store, so the first explicit request can be saved.
-                if (mode != AssistantMode.ROLE) addAll(buildRowMemoryTools(memoryRepository, memoryScope ?: assistant.memoryId))
+                if (mode !=
+                    AssistantMode.ROLE) {
+                    addAll(buildRowMemoryTools(memoryRepository, memoryScope ?: assistant.memoryId))
+                }
             }
             if (shouldUseExternalWebSearch(assistant, model)) {
                 addAll(createSearchTools(settings))
             }
-            addAll(localTools.getTools(assistant.localTools, conversationId,
-                allowPhoneUse = shouldOfferPhoneUse(allowPhoneUse &&
-                    (mode == AssistantMode.WORK || mode == AssistantMode.ROLE), model, settings.providers)))
+            addAll(localTools.getTools(
+                assistant.localTools,
+                conversationId,
+                allowPhoneUse = shouldOfferPhoneUse(
+                    allowPhoneUse &&
+                        (mode == AssistantMode.WORK || mode == AssistantMode.ROLE),
+                    model,
+                    settings.providers
+                )
+            ))
             if (assistant.enableRecentChatsReference) {
-                addAll(createConversationTools(conversationRepository, conversationScopeAssistantId,
-                    pulse = assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID))
+                addAll(createConversationTools(
+                    conversationRepository,
+                    conversationScopeAssistantId,
+                    pulse = assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID
+                ))
             }
             addAll(workspaceTools)
             if (assistant.enabledSkills.isNotEmpty()) {
@@ -152,18 +188,26 @@ class ChatToolFactory(
                     execute(args)
                 })
             }
-        } else scoped
+        } else {
+            scoped
+        }
         // 截断后的文件落在本机 /tool_outputs，只有本地 Rootfs 工作区能再次读取。
         val canReadToolOutputs = workspaceTools.isNotEmpty() &&
             assistant.workspaceId?.let { workspaceRepository.getById(it.toString()) }?.capabilities()?.rootfs == true
         val prepared = if (!canReadToolOutputs) allowed else allowed.map(::withOutputTruncation)
         val modeTools = if (assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID) {
             me.rerere.rikkahub.data.ai.tools.pulse.applyPulseToolPolicy(prepared, settings.pulse)
-        } else prepared
+        } else {
+            prepared
+        }
         return modeTools.map { tool ->
             // This Pulse-only tool is explicitly authorized by its two settings switches.
-            if (assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID && tool.name == "update_heartbeat_prompt") tool
-            else applyApprovalMode(listOf(tool), assistant.toolApprovalMode).single()
+            if (assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID &&
+                tool.name == "update_heartbeat_prompt") {
+                tool
+            } else {
+                applyApprovalMode(listOf(tool), assistant.toolApprovalMode).single()
+            }
         }
     }
 

@@ -81,6 +81,8 @@ fun WorkspacePage(scope: String? = null, vm: WorkspaceVM = koinViewModel()) {
             ?: WorkspaceOwnerScope.CHAT
         allWorkspaces.filter(ownerScope::includes)
     }
+    val canCreate = effectiveScope != WorkspaceOwnerScope.PULSE.value ||
+        allWorkspaces.none { it.owner == WorkspaceOwnerScope.PULSE.value }
     val saving by vm.saving.collectAsStateWithLifecycle()
     val saveError by vm.saveError.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -100,8 +102,10 @@ fun WorkspacePage(scope: String? = null, vm: WorkspaceVM = koinViewModel()) {
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { vm.dismissSaveError(); showTypeSheet = true }) {
-                Icon(HugeIcons.Add01, contentDescription = null)
+            if (canCreate) {
+                FloatingActionButton(onClick = { vm.dismissSaveError(); showTypeSheet = true }) {
+                    Icon(HugeIcons.Add01, contentDescription = null)
+                }
             }
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -134,7 +138,7 @@ fun WorkspacePage(scope: String? = null, vm: WorkspaceVM = koinViewModel()) {
         }
     }
 
-    if (showTypeSheet) {
+    if (showTypeSheet && canCreate) {
         ModalBottomSheet(onDismissRequest = { showTypeSheet = false }) {
             CardGroup(
                 modifier = Modifier
@@ -164,7 +168,7 @@ fun WorkspacePage(scope: String? = null, vm: WorkspaceVM = koinViewModel()) {
         }
     }
 
-    if (showAddDialog) {
+    if (showAddDialog && canCreate) {
         EditWorkspaceDialog(
             title = stringResource(R.string.workspace_page_create),
             initialName = "",

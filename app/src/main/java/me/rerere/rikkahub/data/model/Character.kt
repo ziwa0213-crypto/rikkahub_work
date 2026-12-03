@@ -5,8 +5,8 @@ import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.CustomBody
 import me.rerere.ai.provider.CustomHeader
 import me.rerere.ai.ui.UIMessage
-import me.rerere.rikkahub.data.st.regex.RegexScript
 import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
+import me.rerere.rikkahub.data.st.regex.RegexScript
 import kotlin.uuid.Uuid
 
 @Serializable
@@ -72,6 +72,9 @@ data class Character(
     val workspaceInitialized: Boolean = false,
     val styleNotesEnabled: Boolean = true,
     val refineEveryTurns: Int = 0,
+    val styleNotes: List<String> = emptyList(),
+    val styleNotesBackup: List<String> = emptyList(),
+    val styleNotesUpdatedAt: Long = 0L,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
 )

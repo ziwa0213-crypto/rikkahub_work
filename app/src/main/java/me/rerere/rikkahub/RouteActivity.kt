@@ -72,7 +72,10 @@ import androidx.compose.runtime.produceState
 import me.rerere.rikkahub.data.datastore.CharacterRollback
 import me.rerere.rikkahub.data.datastore.CharacterMigrationState
 import me.rerere.rikkahub.data.datastore.shouldOfferCharacterMigration
+import me.rerere.rikkahub.data.model.findCharacter
 import me.rerere.rikkahub.data.model.launchMode
+import me.rerere.rikkahub.data.model.newChatConversation
+import me.rerere.rikkahub.data.model.toAssistant
 import me.rerere.rikkahub.data.model.uiModeForChatPage
 import me.rerere.rikkahub.ui.pages.character.DefaultModeDialog
 import me.rerere.rikkahub.ui.pages.character.CharacterMigrationDialog
@@ -81,6 +84,7 @@ import kotlinx.serialization.Serializable
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.UiMode
 import me.rerere.rikkahub.ui.pages.character.CharacterPage
+import me.rerere.rikkahub.ui.pages.character.CharacterStyleNotesPage
 import me.rerere.rikkahub.ui.pages.character.CharacterMemoryPage
 import me.rerere.rikkahub.ui.pages.character.CharacterDetailPage
 import me.rerere.rikkahub.ui.pages.character.CharacterLorebookEntriesPage
@@ -454,7 +458,26 @@ class RouteActivity : ComponentActivity() {
             val mode = loaded.launchMode()
             synchronizeLaunchMode(mode)
             startScreen = when (mode) {
-                UiMode.ROLE -> Screen.CharacterList
+                UiMode.ROLE -> {
+                    val roleSettings = loaded.copy(uiMode = UiMode.ROLE)
+                    val owner = roleSettings.findCharacter(roleSettings.characterId)?.toAssistant(roleSettings)
+                    if (owner == null) {
+                        Screen.CharacterList
+                    } else {
+                        val recentId = if (readBooleanPreference("create_new_conversation_on_start", true)) null
+                        else readStringPreference("lastConversationId")?.let { Uuid.parseOrNull(it) }
+                        val recent = recentId
+                            ?.let { conversationRepository.getConversationSummaryById(it) }
+                            ?.takeIf { it.assistantId == owner.id }
+                        if (recent != null) {
+                            Screen.Chat(recent.id.toString())
+                        } else {
+                            val id = Uuid.random()
+                            roleSettings.newChatConversation(id)?.let { conversationRepository.insertConversation(it) }
+                            Screen.Chat(id.toString())
+                        }
+                    }
+                }
                 else -> {
                     val recentId = if (readBooleanPreference("create_new_conversation_on_start", true)) null
                     else readStringPreference("lastConversationId")?.let { Uuid.parseOrNull(it) }
@@ -601,6 +624,7 @@ class RouteActivity : ComponentActivity() {
                             entry<Screen.CharacterList> { CharacterPage() }
                             entry<Screen.CharacterDetail> { key -> CharacterDetailPage(key.id) }
                             entry<Screen.CharacterMemory> { key -> CharacterMemoryPage(key.id) }
+                            entry<Screen.CharacterStyleNotes> { key -> CharacterStyleNotesPage(key.id) }
                             entry<Screen.CharacterPromptModule> { key ->
                                 CharacterPromptModulePage(key.characterId, key.kind, key.moduleId, key.createNew)
                             }
@@ -967,6 +991,7 @@ sealed interface Screen : NavKey {
     @Serializable data object CharacterList : Screen
     @Serializable data class CharacterDetail(val id: String) : Screen
     @Serializable data class CharacterMemory(val id: String) : Screen
+    @Serializable data class CharacterStyleNotes(val id: String) : Screen
     @Serializable data class CharacterPromptModule(
         val characterId: String,
         val kind: String,

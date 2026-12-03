@@ -78,6 +78,9 @@ internal fun CharacterPage() {
     val context = LocalContext.current
     val files: FilesManager = koinInject()
     var adding by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    var creatingBusy by remember { mutableStateOf(false) }
+    var createName by remember { mutableStateOf("") }
     var greetingCharacter by remember { mutableStateOf<Character?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
@@ -128,12 +131,40 @@ internal fun CharacterPage() {
         greetingCharacter = null
         navigateToChatPage(nav, chatId)
     } }
-    fun createCharacter() { scope.launch {
-        val now = System.currentTimeMillis()
-        val fresh = Character(promptModules = defaultCharacterPromptModules(), createdAt = now, updatedAt = now)
-        store.update { it.copy(characters = it.characters + fresh) }
-        nav.navigate(Screen.CharacterDetail(fresh.id.toString()))
-    } }
+    fun createCharacter() {
+        val name = createName.trim()
+        if (name.isBlank() || creatingBusy) return
+        creatingBusy = true
+        scope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val fresh = Character(name = name, promptModules = defaultCharacterPromptModules(), createdAt = now, updatedAt = now)
+                store.update { it.copy(characters = it.characters + fresh) }
+                creating = false
+                createName = ""
+                nav.navigate(Screen.CharacterDetail(fresh.id.toString()))
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = e.localizedMessage ?: e.javaClass.simpleName }
+            finally { creatingBusy = false }
+        }
+    }
+    if (creating) AlertDialog(
+        onDismissRequest = { if (!creatingBusy) creating = false },
+        title = { Text(stringResource(R.string.character_create)) },
+        text = {
+            OutlinedTextField(value = createName, onValueChange = { createName = it },
+                label = { Text(stringResource(R.string.character_name_required)) },
+                singleLine = true, enabled = !creatingBusy, modifier = Modifier.fillMaxWidth())
+        },
+        confirmButton = {
+            TextButton(onClick = ::createCharacter, enabled = createName.isNotBlank() && !creatingBusy) {
+                Text(stringResource(R.string.character_create))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { creating = false }, enabled = !creatingBusy) { Text(stringResource(R.string.cancel)) }
+        },
+    )
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             importing = true
@@ -172,7 +203,7 @@ internal fun CharacterPage() {
                     Icon(HugeIcons.Add01, contentDescription = stringResource(R.string.add))
                 }
                 DropdownMenu(adding, onDismissRequest = { adding = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.character_create)) }, onClick = { adding = false; createCharacter() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.character_create)) }, onClick = { adding = false; createName = ""; creating = true })
                     DropdownMenuItem(text = { Text(stringResource(R.string.character_import_card)) }, onClick = {
                         adding = false; importLauncher.launch(arrayOf("*/*"))
                     })

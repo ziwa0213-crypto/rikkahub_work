@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -71,7 +72,7 @@ fun PulseSettingsPage(initialTab: Int = 0, logs: Boolean = false) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val clipboard = LocalClipboardManager.current
-    var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
+    var tab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
     var deleting by remember { mutableStateOf<PulseTask?>(null) }
     var viewing by remember { mutableStateOf<PulseTask?>(null) }
     var addWatcher by remember { mutableStateOf(false) }

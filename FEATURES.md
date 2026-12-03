@@ -1,5 +1,21 @@
 # RikkaHub 二次开发功能台账
 
+## [做梦输入超限与后台预算] 2026-12-02（源码增量）
+
+- 新增 ContextBudget.kt 与 MemoryConsolidationBudget.kt，统一做梦/压缩/风格强化后台请求的估算窗口、完整消息/工具成本、输出预留和裁剪。MemoryConsolidator.kt 的 pending/initial/recentContext 均以最近压缩点为下界；MemoryPrompts.kt 仅给整理输入新增逐条记忆条数参数，普通记忆格式/工具契约保持。
+- 做梦阶段性减少输入且每个 Agent 步骤重检；只推进实际提交的安全时间戳前缀，超预算走原失败暂停通路，不发请求、不新增自重试。压缩前未整理轮次不再逐条处理的行为已在 CHANGES 明示。
+- ChatRequestFactory.kt 仅给两条压缩入口加完整输入守卫、输出预留及截断完成原因检查；不剪待压缩历史，不改主聊天请求装配、工具前缀或宏/正则。StyleNoteRefiner.kt 接入预算，保留前批自动/手动强化与取消/关闭守卫。三语各新增两条压缩提示。
+- 新增 ContextBudgetTest、MemoryConsolidationBudgetTest、StyleNoteBudgetTest，补充 CompressionSummaryTest、MemoryConsolidationSchedulerTest；文件映射、示例矛盾、真实验收和最终检查见 docs/dream-input-budget-20261202.md 与根 DELIVERY。
+- 未提交，无新 commit hash/回滚命令；回滚只逆向本批差异，不能整仓 reset 或删掉前批未跟踪的 StyleNoteRefiner 等文件。主版本/DB/签名/身份图标、备份/工作区/F024 增量与个人构建工具保持；维护者自行构建和上传。
+
+## [F024 2.5 期与工作区归属备份] 2026-12-02（源码增量）
+
+- 角色实时编辑改三方字段差量与选择增删合并，防止旧 editor 重置已选工作区/Skill；不改工作助手页或 Settings 写入机制。名称表单创建、顶栏完成及卡片删除原位。
+- 风格笔记新字段默认空，60 字/12 条/归一精确去重；工具仅 ROLE、L2 显式确认（AllowAll 可免），自动提炼默认关闭、按会话计数、不阻塞生成、失败不自重试。独立页面手动 20/50 条提炼、候选采纳编辑拒绝、排序/删除及撤销；注入在原 StylePackTransformer 合并，不改宏/正则或记忆。
+- 工作区可选备份在三种渠道贯通，按类型/实体 ID 而不是名称/root 归档；恢复使用 staged 设置和 DB 建映射，孤儿降未归属、缺失映射跳过。UI 及后端强制数据库依赖，只保本地 files，不含 linux、不跟随链接，PendingRestore 原目标分支/事务回滚/rootfs 保持。
+- pulse 单例在原生命周期锁内兜底，三创建入口隐藏，旧多余 owner 转 null，目录不删；其他归属的多工作区不变，PulseWorkspaceProvisioner 不改。
+- 两个旧 androidTest 适配当前 API，ICU 测试可编译但仍待设备执行；没有新增依赖/schema。详细文件映射、示例校正、实际验证和真机边界见 docs/f024-phase25-and-workspace-20261202.md 与根 DELIVERY。维护者自行构建，个人构建工具不归档。
+
 ## [F024 合并修正与新签名交付] 2026-12-01（3.3.1-work.3 / 212）
 
 - 基线5519134e，叠加角色发送静默失败修正、补充五独立记忆页、自动角色回滚及新正式签名；本批改动未提交，不推送/tag/发布。维护者明确授权三个Release和源码ZIP，DB34及原应用身份保持。

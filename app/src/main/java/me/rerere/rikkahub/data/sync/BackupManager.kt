@@ -22,6 +22,7 @@ import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.migration.SettingsJsonMigrator
 import me.rerere.rikkahub.data.db.AppDatabase
 import me.rerere.rikkahub.data.db.AppDatabaseFactory
+import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.rikkahub.data.db.SQLiteConfiguration
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.MediaCreationFiles
@@ -43,7 +44,7 @@ class BackupManager(
 ) {
     private val restoreMutex = Mutex()
 
-    suspend fun createBackup(includeDatabase: Boolean, includeFiles: Boolean): File = withContext(Dispatchers.IO) {
+    suspend fun createBackup(includeDatabase: Boolean, includeFiles: Boolean, includeWorkspaces: Boolean = false): File = withContext(Dispatchers.IO) {
         val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
         val archive = File.createTempFile("backup_${timestamp}_", ".zip", context.cacheDir)
         val staging = Files.createTempDirectory(context.cacheDir.toPath(), "backup-").toFile()
@@ -54,9 +55,12 @@ class BackupManager(
                 val settingsJson = json.encodeSettings(settings, settingsStore.launchCountFlow.first())
                 zip.write(settingsJson.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
-                if (includeDatabase) {
+                var workspaceRows = emptyList<WorkspaceEntity>()
+                // Workspaces cannot be interpreted on restore without their database snapshot.
+                if (includeDatabase || includeWorkspaces) {
                     val snapshot = File(staging, SQLiteConfiguration.DATABASE_NAME)
                     createDatabaseSnapshot(snapshot)
+                    if (includeWorkspaces) workspaceRows = normalizeStagedDatabase(snapshot, readWorkspaces = true)
                     addFile(zip, snapshot, DatabaseBackup.ARCHIVE_DATABASE)
                 }
                 if (includeFiles) {
@@ -81,6 +85,12 @@ class BackupManager(
                         }
                     }
                 }
+                if (includeWorkspaces) {
+                    for ((file, name) in workspaceBackupFiles(context.filesDir, workspaceRows, settings)) {
+                        currentCoroutineContext().ensureActive()
+                        addFile(zip, file, name)
+                    }
+                }
             }
             archive
         } catch (e: Throwable) {
@@ -91,7 +101,7 @@ class BackupManager(
         }
     }
 
-    suspend fun stageRestore(archive: File, includeDatabase: Boolean, includeFiles: Boolean) =
+    suspend fun stageRestore(archive: File, includeDatabase: Boolean, includeFiles: Boolean, includeWorkspaces: Boolean = false) =
         withContext(Dispatchers.IO) {
             restoreMutex.withLock {
                 val restore = pendingRestore(context)
@@ -103,20 +113,7 @@ class BackupManager(
                     val seen = mutableSetOf<String>()
                     var restoredEntries = 0
                     ZipFile(archive).use { zip ->
-                        for (entry in zip.entries()) {
-                            currentCoroutineContext().ensureActive()
-                            if (entry.isDirectory) continue
-                            val target = when (entry.name) {
-                                "settings.json" -> File(staging, "settings.json")
-                                DatabaseBackup.ARCHIVE_DATABASE -> if (includeDatabase) stagedDatabase else null
-                                DatabaseBackup.WAL -> if (includeDatabase) stagedWal else null
-                                DatabaseBackup.SHM -> null // Rebuilt by SQLite; never restore shared-memory state.
-                                else -> if (includeFiles && isAttachment(entry.name)) {
-                                    PendingRestore.resolveInside(File(payload, "files"), entry.name)
-                                } else {
-                                    null
-                                }
-                            } ?: continue
+                        fun extract(entry: ZipEntry, target: File) {
                             require(seen.add(entry.name)) { "Duplicate backup entry: ${entry.name}" }
                             check(target.parentFile!!.isDirectory || target.parentFile!!.mkdirs()) {
                                 "Cannot create backup staging directory"
@@ -129,32 +126,60 @@ class BackupManager(
                             }
                             restoredEntries++
                         }
+                        // Metadata first: ZIP entry order must not affect owner resolution.
+                        for (entry in zip.entries()) {
+                            currentCoroutineContext().ensureActive()
+                            if (includeWorkspaces) parseWorkspaceBackupEntry(entry.name) // Validate even ignored sections.
+                            if (entry.isDirectory) continue
+                            val target = when (entry.name) {
+                                "settings.json" -> File(staging, "settings.json")
+                                DatabaseBackup.ARCHIVE_DATABASE -> if (includeDatabase || includeWorkspaces) stagedDatabase else null
+                                DatabaseBackup.WAL -> if (includeDatabase || includeWorkspaces) stagedWal else null
+                                DatabaseBackup.SHM -> null // Rebuilt by SQLite; never restore shared-memory state.
+                                else -> if (includeFiles && isAttachment(entry.name)) {
+                                    PendingRestore.resolveInside(File(payload, "files"), entry.name)
+                                } else null
+                            } ?: continue
+                            extract(entry, target)
+                        }
+                        require(!stagedWal.exists() || stagedDatabase.exists()) { "Backup WAL has no matching database" }
+                        val workspaceRows = if (stagedDatabase.exists()) {
+                            normalizeStagedDatabase(stagedDatabase, readWorkspaces = includeWorkspaces)
+                        } else emptyList()
+                        val settingsFile = File(staging, "settings.json")
+                        var stagedSettings: Settings? = null
+                        if (settingsFile.exists()) {
+                            val migrated = SettingsJsonMigrator.migrate(settingsFile.readText())
+                            val settings = json.decodeFromString<Settings>(migrated)
+                            require(!settings.init) { "Backup contains uninitialized settings" }
+                            stagedSettings = settings
+                            // Persist generated IDs once, for restart/retry consistency.
+                            PendingRestore.writeDurably(
+                                settingsFile,
+                                json.encodeSettings(settings.withRestoredCharacterMigration(), json.launchCountOf(migrated))
+                            )
+                        }
+                        if (includeWorkspaces) {
+                            val index = stagedSettings?.let { WorkspaceRestoreIndex(it, workspaceRows) }
+                            val destinations = mutableSetOf<String>()
+                            for (entry in zip.entries()) {
+                                currentCoroutineContext().ensureActive()
+                                val workspaceEntry = parseWorkspaceBackupEntry(entry.name) ?: continue
+                                if (entry.isDirectory) continue
+                                val relative = index?.relativeDestination(workspaceEntry)
+                                if (relative == null) {
+                                    Log.w(TAG, "Skipping workspace entry without a staged owner/database mapping: ${entry.name}")
+                                    continue
+                                }
+                                require(destinations.add(relative)) { "Conflicting workspace backup destination: $relative" }
+                                // Existing files and rootfs are not removed; symlinks must not redirect writes.
+                                PendingRestore.resolveInside(context.filesDir, relative)
+                                val target = PendingRestore.resolveInside(File(payload, "files"), relative)
+                                extract(entry, target)
+                            }
+                        }
                     }
                     require(restoredEntries > 0) { "No selected data found in the backup" }
-                    require(!stagedWal.exists() || stagedDatabase.exists()) { "Backup WAL has no matching database" }
-                    if (stagedDatabase.exists()) {
-                        DatabaseBackup.normalize(context, stagedDatabase)
-                        // Reject unsupported schemas before publishing; run supported old migrations on the copy.
-                        val room = AppDatabaseFactory.create(context, stagedDatabase.absolutePath)
-                        try {
-                            DatabaseBackup.checkpoint(room.openHelper.writableDatabase)
-                        } finally {
-                            room.close()
-                        }
-                        DatabaseBackup.removeSidecars(stagedDatabase)
-                    }
-
-                    val settingsFile = File(staging, "settings.json")
-                    if (settingsFile.exists()) {
-                        val migrated = SettingsJsonMigrator.migrate(settingsFile.readText())
-                        val settings = json.decodeFromString<Settings>(migrated)
-                        require(!settings.init) { "Backup contains uninitialized settings" }
-                        // Persist the migrated value once, including generated IDs, for restart/retry consistency.
-                        PendingRestore.writeDurably(
-                            settingsFile,
-                            json.encodeSettings(settings.withRestoredCharacterMigration(), json.launchCountOf(migrated))
-                        )
-                    }
                     currentCoroutineContext().ensureActive()
                     restore.publish(staging)
                 } finally {
@@ -162,6 +187,23 @@ class BackupManager(
                 }
             }
         }
+
+    /** Open only a private snapshot. Migration/checkpoint must finish before archiving or publishing it. */
+    private suspend fun normalizeStagedDatabase(snapshot: File, readWorkspaces: Boolean): List<WorkspaceEntity> {
+        DatabaseBackup.normalize(context, snapshot)
+        val room = AppDatabaseFactory.create(context, snapshot.absolutePath)
+        val workspaces = try {
+            // Also opens/migrates databases when no workspace files were selected.
+            val sqlite = room.openHelper.writableDatabase
+            val rows = if (readWorkspaces) room.workspaceDao().getAll() else emptyList()
+            DatabaseBackup.checkpoint(sqlite)
+            rows
+        } finally {
+            room.close()
+        }
+        DatabaseBackup.removeSidecars(snapshot)
+        return workspaces
+    }
 
     private fun createDatabaseSnapshot(destination: File) {
         try {

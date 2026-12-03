@@ -7,10 +7,10 @@ import kotlinx.coroutines.sync.withLock
 import me.rerere.rikkahub.data.db.dao.MemoryDAO
 import me.rerere.rikkahub.data.db.dao.MemoryEntityDAO
 import me.rerere.rikkahub.data.db.entity.MemoryEntity
-import me.rerere.rikkahub.data.model.RowMemory
 import me.rerere.rikkahub.data.db.entity.MemoryFileEntity
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.MemoryFile
+import me.rerere.rikkahub.data.model.RowMemory
 import kotlin.uuid.Uuid
 
 sealed interface MemoryWriteResult {
@@ -30,6 +30,22 @@ sealed interface MemoryWriteResult {
  * 传 null 则不校验（用户在界面里直接编辑）。
  */
 enum class MemoryMigrationMode { COPY, MOVE }
+
+/**
+ * Build the append-only markdown payload for moving legacy rows into the character file store.
+ * Returning null means the exact payload is already at the end of the file, making a retry after
+ * a process interruption safe without adding migration metadata to user-visible memory content.
+ */
+internal fun migratedRowMemoryFileContent(existing: String?, rows: List<RowMemory>): String? {
+    if (rows.isEmpty()) return null
+    val block = rows.joinToString("\n") { row ->
+        "- " + row.content.lineSequence().joinToString(" ") { it.trim() }
+    }
+    val current = existing?.trimEnd().orEmpty()
+    if (current.endsWith(block)) return null
+    val prefix = if (current.isEmpty()) "# 记忆\n\n" else "$current\n\n"
+    return "$prefix$block\n"
+}
 
 class MemoryRepository(
     private val memoryDAO: MemoryDAO,
@@ -133,7 +149,11 @@ class MemoryRepository(
         content: String,
         ifVersion: String? = null,
     ): MemoryWriteResult = update(
-        assistantId, path, ifVersion, allowCreate = true, maxBytes = null,
+        assistantId,
+        path,
+        ifVersion,
+        allowCreate = true,
+        maxBytes = null,
     ) { Edit.Content(content) }
 
     /** 把唯一匹配的 [oldStr] 换成 [newStr]，[newStr] 为空即删除 */

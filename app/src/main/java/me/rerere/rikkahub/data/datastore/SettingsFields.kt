@@ -239,6 +239,9 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         json(CHARACTERS, Settings::characters) { copy(characters = it) },
         json(DELETED_CHARACTER_IDS, Settings::deletedCharacterIds) { copy(deletedCharacterIds = it) },
         json(CHARACTER_PERSONAS, Settings::characterPersonas) { copy(characterPersonas = it) },
+        json(CHARACTER_MEMORY_FILE_MIGRATED, Settings::characterMemoryFileMigrated) {
+            copy(characterMemoryFileMigrated = it)
+        },
         json(STYLE_PACKS, Settings::stylePacks) { copy(stylePacks = it) },
         SettingsField(
             CHARACTER_MIGRATION_STATE,

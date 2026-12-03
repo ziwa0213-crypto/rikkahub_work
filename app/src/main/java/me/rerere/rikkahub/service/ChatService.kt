@@ -207,6 +207,7 @@ class ChatService(
     private val memoryConsolidationScheduler: MemoryConsolidationScheduler,
     private val translationHandler: TranslationHandler,
     private val metaGenerator: ConversationMetaGenerator,
+    private val styleNoteRefiner: me.rerere.rikkahub.data.ai.StyleNoteRefiner,
     val mcpManager: McpManager,
     private val filesManager: FilesManager,
     private val folderRepository: FolderRepository,
@@ -1051,6 +1052,11 @@ class ChatService(
             val reason = checkNotNull(finishReason)
             // 等待审批时这一轮还没结束，标题、建议和记忆整理等审批之后再做
             if (reason !is AgentFinishReason.AwaitingApproval) {
+                if (reason == AgentFinishReason.Completed && !session.isTemporaryPulseTurn) {
+                    // Capture this completed turn, not the possibly newer state seen by an event subscriber.
+                    val completed = session.state.value
+                    appScope.launch { styleNoteRefiner.afterCompletedTurn(completed) }
+                }
                 sessionManager.launchWithSession(conversationId) { generateTitle(conversationId) }
                 sessionManager.launchWithSession(conversationId) { generateSuggestion(conversationId) }
                 if (turn.assistant.enableMemory && turn.providerSetting !is ProviderSetting.DeepSeekWeb) {

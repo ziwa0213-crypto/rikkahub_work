@@ -71,6 +71,54 @@ class WorkspaceBasicTest {
         }
     }
 
+    @Test fun `concurrent pulse creation returns the same oldest workspace even for a duplicate name`() = runBlocking {
+        val f = Fixture()
+        val results = coroutineScope { (0 until 24).map { async { f.repository.create("Pulse", "pulse") } }.map { it.await() } }
+        assertEquals(1, results.map { it.id }.toSet().size)
+        val existing = results.first()
+        assertEquals(existing, f.repository.create("Another name", "pulse"))
+        assertEquals(1, f.dao.writes)
+        assertEquals(listOf(existing), f.dao.getAll())
+        assertEquals(1, f.manager.filesDir(existing.root).parentFile!!.parentFile!!.listFiles()!!.size)
+    }
+
+    @Test fun `integrity keeps earliest pulse and only unassigns extras without removing files or settings`() = runBlocking {
+        val f = Fixture()
+        val first = f.repository.create("First", "pulse").copy(createdAt = 1, updatedAt = 10)
+        val later = f.repository.create("Later", "chat").copy(owner = "pulse", createdAt = 2, updatedAt = 20,
+            shellStatus = WorkspaceShellStatus.READY.name)
+        val tie = f.repository.create("Tie", "group").copy(owner = "pulse", createdAt = 2)
+        for (ws in listOf(tie, later, first)) {
+            f.dao.upsert(ws)
+            File(f.manager.filesDir(ws.root), "keep.txt").writeText(ws.id)
+        }
+        f.settings = f.settings.copy(pulse = f.settings.pulse.copy(workspaceId = Uuid.parse(later.id)))
+        val before = f.settings
+        f.repository.checkIntegrity()
+        assertEquals(before, f.settings)
+        assertEquals("pulse", f.dao.getById(first.id)!!.owner)
+        assertEquals(later.copy(owner = null, shellStatus = WorkspaceShellStatus.DISABLED.name),
+            f.dao.getById(later.id)!!.copy(updatedAt = later.updatedAt))
+        assertNull(f.dao.getById(tie.id)!!.owner)
+        assertEquals(3, f.dao.getAll().size)
+        for (ws in listOf(first, later, tie)) assertEquals(ws.id, File(f.manager.filesDir(ws.root), "keep.txt").readText())
+        val rows = f.dao.getAll()
+        f.repository.checkIntegrity()
+        assertEquals(rows, f.dao.getAll())
+        assertEquals(first.id, f.repository.create("Still one", "pulse").id)
+    }
+
+    @Test fun `only pulse is singleton other scopes keep multiple workspaces and duplicate-name errors`() = runBlocking {
+        val f = Fixture()
+        for (owner in listOf(null, "chat", "group", "character")) {
+            val a = f.repository.create("A-$owner", owner)
+            val b = f.repository.create("B-$owner", owner)
+            assertNotEquals(a.id, b.id)
+            assertTrue(runCatching { f.repository.create("A-$owner", owner) }.isFailure)
+        }
+        assertEquals(8, f.dao.getAll().size)
+    }
+
     @Test fun `all ownership scopes create independent disabled workspaces`() = runBlocking {
         val f = Fixture()
         val roots = mutableSetOf<File>()

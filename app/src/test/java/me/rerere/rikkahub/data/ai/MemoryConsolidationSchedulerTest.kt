@@ -337,6 +337,41 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
+    fun `automatic local budget rejection keeps progress silently and does not rearm retries`() = runTest {
+        val scheduler = scheduler()
+        worker.failure = BackgroundContextBudgetExceeded(BackgroundRequestBudget(32_000, 4_000, 40_000))
+        scheduler.finishTurn(chat, pendingTurns = 3)
+        advanceTimeBy(10.minutes)
+        scheduler.onAppHidden()
+        scheduler.onConversationLeft(chat.id)
+        runCurrent()
+        assertEquals(1, worker.calls.size)
+        assertEquals(3, scheduler.statusOf(memoryId).first().pendingTurns)
+        assertNull(scheduler.statusOf(memoryId).first().lastRun?.error)
+        assertEquals(0, activeHolds)
+        worker.failure = null
+        scheduler.finishTurn(chat, pendingTurns = 4)
+        runCurrent()
+        assertEquals(2, worker.calls.size)
+        assertNull(scheduler.statusOf(memoryId).first().lastRun?.error)
+    }
+
+    @Test
+    fun `manual local budget rejection is visible`() = runTest {
+        val scheduler = scheduler()
+        worker.manual += chat.id
+        worker.pending[chat.id] = 1
+        worker.failure = BackgroundContextBudgetExceeded(BackgroundRequestBudget(32_000, 4_000, 40_000))
+
+        scheduler.organize(memoryId)
+        runCurrent()
+
+        assertEquals(1, worker.calls.size)
+        assertTrue(scheduler.statusOf(memoryId).first().lastRun?.error.orEmpty().contains("estimated_input=40000"))
+        assertEquals(1, scheduler.statusOf(memoryId).first().pendingTurns)
+    }
+
+    @Test
     fun `turns that finish during a run are consolidated in a later run`() = runTest {
         val scheduler = scheduler()
         worker.gate = CompletableDeferred()

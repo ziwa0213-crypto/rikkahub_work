@@ -102,14 +102,19 @@ fun S3Tab(
         CardGroup {
             backupContentItem(
                 options = S3Config.BackupItem.entries,
+                database = S3Config.BackupItem.DATABASE,
+                workspaces = S3Config.BackupItem.WORKSPACES,
                 selected = s3Config.items,
                 onChange = { updateS3Config(s3Config.copy(items = it)) },
             ) { item ->
                 when (item) {
                     S3Config.BackupItem.DATABASE -> stringResource(R.string.backup_page_chat_records)
                     S3Config.BackupItem.FILES -> stringResource(R.string.backup_page_files)
+                    S3Config.BackupItem.WORKSPACES -> stringResource(R.string.backup_page_workspaces)
                 }
             }
+            item(headlineContent = { Text(stringResource(R.string.backup_page_workspaces_desc)) },
+                supportingContent = { Text(stringResource(R.string.backup_page_workspaces_database_hint)) })
         }
     }
 

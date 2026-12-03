@@ -18,6 +18,7 @@ import org.koin.compose.koinInject
 
 @Composable
 internal fun WorkspaceCreateButton(owner: WorkspaceOwnerScope, workspaces: List<WorkspaceEntity>, onCreated: (String) -> Unit) {
+    if (owner == WorkspaceOwnerScope.PULSE && workspaces.any { it.owner == owner.value }) return
     val repository: WorkspaceRepository = koinInject()
     val scope = rememberCoroutineScope()
     var show by remember { mutableStateOf(false) }

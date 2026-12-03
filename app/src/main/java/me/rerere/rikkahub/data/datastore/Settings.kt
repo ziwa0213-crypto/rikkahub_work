@@ -125,6 +125,8 @@ data class Settings(
     val characters: List<Character> = emptyList(),
     val deletedCharacterIds: Set<Uuid> = emptySet(),
     val characterPersonas: List<CharacterPersona> = emptyList(),
+    /** Character scopes whose legacy row memories have been moved into /memory.md. */
+    val characterMemoryFileMigrated: Set<String> = emptySet(),
     val stylePacks: List<StylePack> = DEFAULT_STYLE_PACKS,
     val characterMigrationState: CharacterMigrationState = CharacterMigrationState.NOT_ASKED,
     val characterMigrationPrompted: Boolean = false,
@@ -262,6 +264,7 @@ data class WebDavConfig(
     enum class BackupItem {
         DATABASE,
         FILES,
+        WORKSPACES,
     }
 }
 

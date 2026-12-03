@@ -25,6 +25,7 @@ import me.rerere.rikkahub.data.sync.importer.DeepSeekImportResult
 import me.rerere.rikkahub.data.sync.importer.DeepSeekMigrator
 import me.rerere.rikkahub.data.sync.webdav.WebDavBackupItem
 import me.rerere.rikkahub.data.sync.webdav.WebDavSync
+import me.rerere.rikkahub.data.sync.withWorkspaceDatabaseDependency
 import me.rerere.rikkahub.utils.UiState
 import java.io.File
 
@@ -46,7 +47,7 @@ class BackupVM(
 
     val webDavBackupItems = MutableStateFlow<UiState<List<WebDavBackupItem>>>(UiState.Idle)
     val s3BackupItems = MutableStateFlow<UiState<List<S3BackupItem>>>(UiState.Idle)
-    val localBackupItems = MutableStateFlow(WebDavConfig.BackupItem.entries.toList())
+    val localBackupItems = MutableStateFlow(listOf(WebDavConfig.BackupItem.DATABASE, WebDavConfig.BackupItem.FILES))
 
     init {
         loadBackupFileItems()
@@ -60,7 +61,8 @@ class BackupVM(
     }
 
     fun updateLocalBackupItems(items: List<WebDavConfig.BackupItem>) {
-        localBackupItems.value = items
+        localBackupItems.value =
+            items.withWorkspaceDatabaseDependency(WebDavConfig.BackupItem.DATABASE, WebDavConfig.BackupItem.WORKSPACES)
     }
 
     fun loadBackupFileItems() {

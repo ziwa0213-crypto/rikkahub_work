@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,10 +34,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.data.model.MAX_STYLE_PACK_RULES
 import me.rerere.rikkahub.data.model.Character
 import me.rerere.rikkahub.data.model.PromptModule
 import me.rerere.rikkahub.data.model.PromptModuleKind
@@ -172,6 +177,21 @@ internal fun CharacterPromptModulesContent(
     modifier: Modifier = Modifier,
 ) {
     val nav = LocalNavController.current
+    val store: SettingsStore = koinInject()
+    val scope = rememberCoroutineScope()
+    var styleError by remember(character.id) { mutableStateOf<String?>(null) }
+    var intervalInput by remember(character.id, character.refineEveryTurns) { mutableStateOf(character.refineEveryTurns.toString()) }
+    fun updateStyle(block: (Character) -> Character) {
+        scope.launch {
+            try {
+                store.update { latest -> latest.copy(characters = latest.characters.map {
+                    if (it.id == character.id) block(it).copy(updatedAt = System.currentTimeMillis()) else it
+                }) }
+                styleError = null
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { styleError = e.localizedMessage ?: e.javaClass.simpleName }
+        }
+    }
     val modules = character.effectivePromptModules()
     val stylePack = LocalSettings.current.stylePacks.firstOrNull { it.id == character.stylePackId && it.enabled }
     val byKind = modules.groupBy { it.kind }
@@ -192,6 +212,25 @@ internal fun CharacterPromptModulesContent(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        CardGroup {
+            item(onClick = { nav.navigate(Screen.CharacterStyleNotes(character.id.toString())) },
+                headlineContent = { Text(stringResource(R.string.character_style_notes_title)) },
+                trailingContent = { Text("${character.styleNotes.size}/$MAX_STYLE_PACK_RULES") })
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.character_style_notes_enabled))
+            Switch(checked = character.styleNotesEnabled, onCheckedChange = { enabled -> updateStyle { it.copy(styleNotesEnabled = enabled) } })
+        }
+        OutlinedTextField(value = intervalInput, onValueChange = { input ->
+            if (input.length <= 2 && input.all(Char::isDigit)) {
+                intervalInput = input
+                input.toIntOrNull()?.takeIf { it in 0..50 }?.let { interval -> updateStyle { it.copy(refineEveryTurns = interval) } }
+            }
+        }, label = { Text(stringResource(R.string.character_style_notes_interval)) },
+            supportingText = { Text(stringResource(R.string.character_style_notes_interval_desc)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true,
+            isError = intervalInput.toIntOrNull()?.let { it !in 0..50 } ?: intervalInput.isNotEmpty(), modifier = Modifier.fillMaxWidth())
+        styleError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Text(stringResource(R.string.character_prompt_section), style = MaterialTheme.typography.titleMedium)
         Text(
             stringResource(R.string.character_prompt_budget, assembled.length, estimateTokens(assembled)),

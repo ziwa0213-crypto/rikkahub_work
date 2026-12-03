@@ -23,6 +23,7 @@ import me.rerere.ai.provider.forProviderVideoInput
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.provider.TextGenerationResult
 import me.rerere.ai.provider.validateVideoInput
 import me.rerere.ai.provider.withoutVideoParts
 import me.rerere.rikkahub.data.model.isGroupChat
@@ -320,6 +321,8 @@ class ChatRequestFactory(
     ): String {
         val (requestMessages, params) = buildStep(turn, messages.withoutVideoParts())
         // 压缩指令不经过输入转换器，模板转换器会把其中的花括号当成模板语法
+        val compressionMessages = requestMessages + UIMessage.user(compressPrompt)
+        val budget = requireCompressionBudget(turn.model, compressionMessages, params.tools)
         val result = withRetry(
             policy = turn.settings.retryPolicy(),
             onRetry = { Log.w(TAG, "Compression request failed, retrying in ${it.delay}", it.cause) },
@@ -329,11 +332,12 @@ class ChatRequestFactory(
                 UsageTag(UsageSource.COMPRESSION, turn.assistant.id, turn.conversationId),
             ).generateText(
                 providerSetting = turn.providerSetting,
-                messages = requestMessages + UIMessage.user(compressPrompt),
-                // 助手的输出上限是给聊天回复定的，结构化摘要写不完会被截断；max_tokens 不属于请求前缀，改了不影响缓存
-                params = params.copy(maxTokens = null),
+                messages = compressionMessages,
+                // Keep the complete prefix/history. The output cap must match the reserved budget.
+                params = params.copy(maxTokens = budget.reserve),
             )
         }
+        requireCompleteCompressionOutput(result)
         val summary = result.message.compressionSummaryOrNull()
             ?: error(context.getString(R.string.chat_page_compress_tool_call_response))
         return summary.ifBlank { error("Failed to generate compressed summary") }
@@ -344,12 +348,35 @@ class ChatRequestFactory(
         val model = settings.findModelById(settings.compressModelId)
             ?: settings.findModelById(settings.chatModelId) ?: error(context.getString(R.string.error_no_model_selected))
         val provider = model.findProvider(settings.providers) ?: error(context.getString(R.string.error_provider_not_found))
+        val messages = listOf(UIMessage.user(prompt))
+        val budget = requireCompressionBudget(model, messages)
         val result = providerManager.getProviderByType(provider).generateText(
-            providerSetting = provider, messages = listOf(UIMessage.user(prompt)),
-            params = backgroundTextGenerationParams(model, conversationId),
+            providerSetting = provider, messages = messages,
+            params = backgroundTextGenerationParams(model, conversationId).copy(maxTokens = budget.reserve),
         )
+        requireCompleteCompressionOutput(result)
         return result.message.compressionSummaryOrNull()?.takeIf(String::isNotBlank)
             ?: error(context.getString(R.string.chat_page_compress_tool_call_response))
+    }
+
+    private fun requireCompleteCompressionOutput(result: TextGenerationResult) {
+        check(!result.reachedOutputTokenLimit()) {
+            context.getString(R.string.chat_page_compress_output_budget_exceeded)
+        }
+    }
+
+    private fun requireCompressionBudget(
+        model: Model,
+        messages: List<UIMessage>,
+        tools: List<Tool> = emptyList(),
+    ): BackgroundRequestBudget {
+        val budget = ContextBudget.measure(model, messages, tools)
+        Log.i(TAG, "Compression budget: $budget")
+        check(budget.fits) {
+            context.getString(R.string.chat_page_compress_context_budget_exceeded,
+                budget.inputTokens, budget.reserve, budget.limit)
+        }
+        return budget
     }
 
     /** 一步请求实际发出的消息和参数；正常对话和压缩共用，二者的请求前缀必须一致才能命中提示词缓存 */
@@ -469,6 +496,10 @@ internal fun List<UIMessage>.withContinuationHint(): List<UIMessage> {
         it[index] = checkpoint.copy(parts = checkpoint.parts + UIMessagePart.Text(CONTINUATION_HINT))
     }
 }
+
+/** Incomplete output must never become a checkpoint hiding the full compressed range. */
+internal fun TextGenerationResult.reachedOutputTokenLimit(): Boolean =
+    finishReason?.lowercase() in setOf("length", "max_tokens", "max_output_tokens", "max_completion_tokens", "incomplete")
 
 /**
  * 取出压缩请求回复里的摘要正文。

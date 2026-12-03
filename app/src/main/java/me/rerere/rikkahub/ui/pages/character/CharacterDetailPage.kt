@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -38,6 +39,7 @@ internal fun CharacterDetailPage(id: String) {
     val settings = LocalSettings.current
     val nav = LocalNavController.current
     val context = LocalContext.current
+    val nameRequired by rememberUpdatedState(stringResource(R.string.character_name_required))
     val store: SettingsStore = koinInject()
     val conversations: ConversationRepository = koinInject()
     val chatService: ChatService = koinInject()
@@ -47,7 +49,7 @@ internal fun CharacterDetailPage(id: String) {
     val character = settings.findCharacter(owner)
     val allWorkspaces by remember(workspaces) { workspaces.listFlow() }.collectAsState(initial = emptyList())
     val workspace = allWorkspaces.firstOrNull { it.id == character?.workspaceId?.toString() && WorkspaceOwnerScope.CHARACTER.includes(it) }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable(owner) { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var installing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -72,16 +74,35 @@ internal fun CharacterDetailPage(id: String) {
         R.string.assistant_page_tab_request, R.string.assistant_page_tab_local_tools, R.string.assistant_page_tab_mcp,
         R.string.assistant_page_tab_extensions, R.string.assistant_page_tab_memory)
     Scaffold(topBar = { TopAppBar(title = { Text(character?.name?.ifBlank { stringResource(R.string.group_mode_role) }
-        ?: stringResource(R.string.character_deleted)) }, navigationIcon = { BackButton() }) }) { padding ->
+        ?: stringResource(R.string.character_deleted)) }, navigationIcon = { BackButton() }, actions = {
+            if (character != null) TextButton(onClick = {
+                scope.launch {
+                    try {
+                        // Finish already-applied live edits before leaving; this is not a separate save transaction.
+                        store.update { it }
+                        if (store.settingsFlow.value.findCharacter(owner)?.name.isNullOrBlank()) {
+                            error = nameRequired
+                        } else nav.popBackStack()
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { error = e.localizedMessage ?: e.javaClass.simpleName }
+                }
+            }) { Text(stringResource(R.string.done)) }
+        }) }) { padding ->
         if (character == null) return@Scaffold
         val assistant = character.toAssistant(settings)
         val editor = assistant.copy(systemPrompt = character.characterSystemPrompt, presetMessages = character.presetMessages)
-        fun applyAssistant(new: Assistant) = update { current ->
-            current.withAssistantSettings(new).copy(
-                characterSystemPrompt = if (editor.systemPrompt != new.systemPrompt) new.systemPrompt else current.characterSystemPrompt,
-                presetMessages = if (editor.presetMessages != new.presetMessages) new.presetMessages else current.presetMessages,
-                workspaceInitialized = current.workspaceInitialized && new.workspaceId == current.workspaceId,
-            )
+        fun applyAssistant(new: Assistant) {
+            scope.launch {
+                try {
+                    store.update { latest ->
+                        latest.copy(characters = latest.characters.map { current ->
+                            if (current.id == owner) current.withAssistantEdit(editor, new, latest)
+                                .copy(updatedAt = System.currentTimeMillis()) else current
+                        })
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { error = e.localizedMessage ?: e.javaClass.simpleName }
+            }
         }
         Column(Modifier.fillMaxSize().padding(padding)) {
             PrimaryScrollableTabRow(selectedTabIndex = tab) {

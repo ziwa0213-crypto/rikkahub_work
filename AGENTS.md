@@ -1,5 +1,33 @@
 # Repository Guidelines
 
+## 当前增量：做梦输入超限与后台预算（2026-12-02，优先于旧后台预算口径）
+
+- 承接 F024 2.5 期/两项工作区修正，不改版本、DB34、身份图标、签名或前批脏改；仅源码/编译/JVM/静态检查及根说明，不生成 APK/AAB/ZIP，不提交/推送/tag/发布，不接触设备或真实账号/记忆；个人构建菜单及自动 Lint 移除结果不动。
+- ContextBudget 仅后台使用：上限等于模型配置的正数 contextLength，仅非正值回退 32k；不改 Model.contextLength 默认 1M。模型编辑页展示/允许调整窗口，选择模型时优先采用模型级注册表/缓存元数据，不按提供商类型一刀切；输出预留 2k～8k 且请求 maxTokens 与之同步。统计完整消息 parts、system、工具 schema/描述和封装余量，不把 toText() 当完整请求；只是估算，不承诺供应商精确 token。
+- 做梦只切最近压缩点之后，initial/pending/recentContext 同界且保原编号/脉搏语义。完整请求逐级减对话→recent 6/3/0→单条 4k/1.5k 到 2k/750→逐条记忆 200/100/50→轮次 12/6/3；最低档不合格不发请求，每个 Agent 步骤也重检工具读回。
+- 成功只推进实际提交轮次；减少轮数必须重算时间进度，不能拆同时间戳组或越过未提交轮次。预算拒绝抛专用本地异常沿调度器原失败暂停通路，不返回会重启空闲计时的 null；自动超限静默记录并暂停，手动整理显示原因。不改生成/调度循环、工具契约、记忆格式或 schema。压缩前未整理轮次不再逐条补整理，CHANGES 必须披露。
+- 两条压缩入口均计完整请求和输出预留；超限在供应商/重试之前停止，不暗中剪历史后仍创建全范围检查点。输出被 length/MAX_TOKENS 截断亦不写检查点。主聊天 buildStep/system、宏七文件/正则语义/标题建议默认参数保持。
+- 已存在的风格笔记自动/手动强化共用预算，只裁请求副本；关闭/删除保护、静默失败、取消传播与无自重试仍保持。英文/简中/繁中各新增输入/输出两条压缩错误 key；后续 work.4 再各新增上下文长度说明，当前每种语言 2896 个唯一 key，无 values-ar。
+- 本批权威结果见根 DELIVERY.md、docs/dream-input-budget-20261202.md 与独立 artifacts 证据；旧 APK/测试及失败日志不当成本批成功。真实模型 token、后台/压缩/记忆效果留维护者验收。
+
+## 当前修正：work.4 启动、Tab、角色记忆（2026-12-02，承接本批预算修正）
+
+- 角色启动只在 `characterId` 明确指向有效角色时进入其匹配会话或新建带开场白会话；没有明确选择进入角色列表。工作/群组/脉搏和外部 Intent 不改。
+- CharacterDetail 的 Tab 以角色 ID 为 rememberSaveable key，PulseSettings 以 initialTab 为 key；角色转移向导不改单个 step，整页离开后从头开始。
+- 角色记忆 UI 仅文件/设置两个 Tab。首次进入按每角色默认空 Set 标记，将历史 row memory 追加搬运到 `/memory.md`，用乐观版本写，冲突不删源数据；提交后删 rows 并标记，删除失败记录日志、标记以避免重复追加；中断重进通过识别已写入尾段避免重复。工作模式 row memory 页面和工具不动。
+- 模型上下文上限依所选模型的正数 contextLength；选择模型优先采用本地模型注册表/缓存目录的具体模型元数据，页面可手动修改。不对模型/兼容中继混用单一供应商硬编码值；无效窗口仅回退32k。
+- 本批只源码、编译/JVM/静态检查与根说明；不出 APK/AAB/ZIP，不提交/推送/tag/发布，不操作设备或真实数据；版本3.3.1-work.4/213、DB34、图标/签名逻辑保持。权威过程与验证见根 DELIVERY 和 `docs/work4-fixes-20261202.md`。
+
+## 当前工作：F024 2.5 期与两项工作区补充（2026-12-02，优先于历史交付口径）
+
+- 维护者恢复为自行使用桌面菜单构建/打包/上传；本轮只改源码、编译/JVM/静态检查和根说明，不 assemble APK/AAB、不生成交付 ZIP，不 commit/push/tag/发布、不操作设备或真实数据。保持现有版本/DB34/身份图标与新签名读取逻辑；个人工具仍在项目外，不改功能、不进源码包。
+- 角色 editor 必须按“原 editor→目标”的差量合并到最新设置，32 个映射字段加 systemPrompt/presetMessages；选择集合按增删 delta，不能照任务示例比较最新值与旧目标，不能加锁或改变工作助手页面。provision 的工作区匹配守卫保持。创建填非空名称后才写入，取消不写；完成只等待实时保存、校验并返回，删除仍在卡片页。
+- 风格笔记三字段有默认值，60 Unicode 码点/精确归一去重/12 条与前版快照；ROLE 工具 L2，Partial/AskAll 明确审批、AllowAll 可免。自动周期默认 0，只在成功 Completed 后捕获会话并独立后台处理，内存去重与有界单会话 in-flight；失败静默、取消传播、无自重试，设置被删/关闭不迟写。不改生成循环，注入只复用 StylePackTransformer，宏七文件/正则/applyInjections 不动。
+- 工作区备份最终按 workspaces/{unassigned|chat|group|character|pulse}/{实体ID或workspaceId或default}/files/...，取 Settings.pulse（示例 pulseConfig 非真实字段），实体孤儿/未知 owner 降级未归属。读同一私有 DB 快照；恢复先解析 staged 设置与 DB，再按 ID 找 root，不用名称/当前安装猜路径。没映射跳过记日志；三种备份均勾工作区即自动选中并禁用数据库，后端也强制依赖。只本地 files、不带 linux/rootfs、不跟随链接，保留 PendingRestore.targetFile/原 journal 回滚及未选文件；路径和重复目标校验不放宽。
+- pulse 在原 lifecycleMutex 内检查并返回已有最早实体；共用按钮和管理页已存在时隐藏创建。checkIntegrity 在旧 sharedRootfs 清理后，仅把多余 pulse 的 owner 变 null，最早优先、同时间按 ID，不删文件；DAO 无 setOwner，持锁内用 upsert(copy(owner=null))，禁止再嵌套调用 repository.setOwner。其他归属多工作区和重名错误保持，不改 PulseWorkspaceProvisioner。
+- androidTest 先实际取 10 条旧 API 编译诊断，适配 GroupStorageTest 的 assistantIds；MessageNodeStatsTest 保留行记忆迁移覆盖，改用 memoryEntityDao().transferRows 并断言目标重建 ID、来源清空及其他 scope/目标旧行保持。逐条记忆仍存在，不能把 DAO 拆分误判为功能已删除；其余统计/群组测试与 ICU 源码保持。不增加测试依赖，不改变引擎为新测试凑断言。Android ICU、设备触摸、真实模型及真实 S3/WebDAV/备份重启恢复仍需维护者验收，JVM/源码编译不能冒充真机结果。
+- 三语最终各 2893 个唯一 key（2870+23），无 values-ar。新结果仅以根 DELIVERY 和 docs/f024-phase25-and-workspace-20261202.md 为准，失败/中断日志不能算成功。参考项目外两仓已从本地备份恢复至 /home/ziwa/CDX/rikkahub-references/F024，固定原 pin 且干净，未 fetch/更新/删除，不进源码包。
+
 ## 当前交付：F024 合并修正与新正式签名（2026-12-01）
 
 - 维护者明确要求本批合并发送修复、补充五角色记忆页、一次性角色回滚及签名重建迁移，并交付三个 GitHub Release（ARM64/x86_64/Universal）、精简源码 ZIP 和说明；本批授权覆盖历史“不构建 APK/ZIP”约定。只交付GitHub渠道，不构建或发布Play/AAB。目标为3.3.1-work.3 / 212，DB34、包名及原应用身份图标保持。未获提交、推送、tag、发布或设备操作授权。

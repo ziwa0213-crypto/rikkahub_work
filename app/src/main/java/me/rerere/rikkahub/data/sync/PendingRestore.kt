@@ -119,8 +119,10 @@ internal class PendingRestore(
             path.startsWith("database/") -> {
                 val name = path.removePrefix("database/")
                 require(name in listOf(
-                    databaseFile.name, databaseFile.name + "-wal",
-                    databaseFile.name + "-shm", databaseFile.name + "-journal"
+                    databaseFile.name,
+                    databaseFile.name + "-wal",
+                    databaseFile.name + "-shm",
+                    databaseFile.name + "-journal"
                 )) {
                     "Invalid restore database path"
                 }
@@ -139,6 +141,12 @@ internal class PendingRestore(
             require(relativePath.isNotBlank() && !relativePath.startsWith('/') &&
                 '\\' !in relativePath && relativePath.split('/').none { it == ".." || it == "." }) {
                 "Invalid backup file path: $relativePath"
+            }
+            var component = root.toPath()
+            require(!Files.isSymbolicLink(component)) { "Symbolic link in backup destination" }
+            for (part in relativePath.split('/')) {
+                component = component.resolve(part)
+                require(!Files.isSymbolicLink(component)) { "Symbolic link in backup destination: $relativePath" }
             }
             val target = File(root, relativePath).canonicalFile
             require(target.path.startsWith(root.canonicalPath + File.separator)) {
@@ -165,4 +173,6 @@ internal class PendingRestore(
 }
 
 /** Only thrown when original files are intact and the failed import has been isolated. */
-internal class RestoreFailedException(cause: Exception) : Exception("Backup restore failed; original files restored", cause)
+internal class RestoreFailedException(
+    cause: Exception
+) : Exception("Backup restore failed; original files restored", cause)
