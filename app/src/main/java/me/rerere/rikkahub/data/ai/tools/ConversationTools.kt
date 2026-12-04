@@ -52,10 +52,14 @@ fun createConversationTools(
         },
         execute = {
             val limit = (it.jsonObject["limit"]?.jsonPrimitive?.intOrNull ?: 10).coerceIn(1, 30)
-            val recent = if (pulse) conversationRepo.getRecentPulseSummaries(limit) else conversationRepo.getRecentConversations(
-                assistantId = assistantId,
-                limit = limit,
-            )
+            val recent = if (pulse) {
+                conversationRepo.getRecentPulseSummaries(limit)
+            } else {
+                conversationRepo.getRecentConversations(
+                    assistantId = assistantId,
+                    limit = limit,
+                )
+            }
             val payload = buildJsonArray {
                 recent.forEach { conversation ->
                     add(buildJsonObject {
@@ -68,7 +72,10 @@ fun createConversationTools(
             listOf(UIMessagePart.Text(JsonInstantPretty.encodeToString(payload)))
         }
     ),
-    conversationSearchTool { query -> conversationRepo.searchMessages(query, MessageSearchSort.RELEVANCE) },
+    // 和 recent_chats 一样只查当前助手的对话，否则会搜到其他助手的私人聊天 (#2372)
+    conversationSearchTool { query ->
+        conversationRepo.searchMessages(query, MessageSearchSort.RELEVANCE, assistantId)
+    },
 )
 
 private fun conversationSearchTool(search: suspend (query: String) -> List<MessageSearchResult>) = Tool(

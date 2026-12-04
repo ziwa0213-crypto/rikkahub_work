@@ -33,8 +33,8 @@ android {
         applicationId = "me.rerere.rikkahub"
         minSdk = 26
         targetSdk = 37
-        versionCode = 213
-        versionName = "3.3.1-work.4"
+        versionCode = 214
+        versionName = "3.3.4-work.1"
 
         // Filter dependency translations as well as the app's own resources.
         resourceConfigurations += listOf("en", "zh-rCN", "zh-rTW")

@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.Job
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.hugeicons.HugeIcons
@@ -122,8 +121,8 @@ internal fun FilesPicker(
     chatModel: Model?,
     state: ChatInputState,
     mcpManager: McpManager,
-    onCompressContext: (additionalPrompt: String, keepRecentMessages: Int) -> Job,
-    onGroupCompressContext: ((additionalPrompt: String, targetTokens: Int, keepRecentMessages: Int) -> Job)? = null,
+    onCompressContext: (additionalPrompt: String, keepRecentMessages: Int) -> Unit,
+    onGroupCompressContext: ((additionalPrompt: String, targetTokens: Int, keepRecentMessages: Int) -> Unit)? = null,
     onUpdateAssistant: (Assistant) -> Unit,
     onUpdateWorkspaceCwd: (String?) -> Unit,
     onUpdateSearchMode: (SearchMode) -> Unit,

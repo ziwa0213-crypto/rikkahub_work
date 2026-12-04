@@ -705,8 +705,6 @@
   <string name="setting_display_page_custom_font_not_imported">未导入自定义字体。支持 .ttf、.otf 和 .ttc 文件。</string>
   <string name="setting_display_page_custom_font_remove">移除自定义字体</string>
   <string name="setting_display_page_custom_font_title">自定义字体</string>
-  <string name="setting_display_page_enable_auto_scroll_desc">AI生成内容时自动滚动到底部</string>
-  <string name="setting_display_page_enable_auto_scroll_title">自动滚动</string>
   <string name="setting_display_page_enable_blur_effect_desc">在聊天输入栏启用模糊效果</string>
   <string name="setting_display_page_enable_blur_effect_title">启用模糊效果</string>
   <string name="setting_display_page_enable_latex_rendering_desc">使用 LaTeX 语法渲染数学表达式和公式</string>
@@ -2909,4 +2907,11 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="backup_page_workspaces_database_hint">勾选工作区文件会自动勾选并锁定聊天记录（数据库）。恢复时按归属实体 ID 匹配工作区目录，不按名称匹配。</string>
   <string name="chat_page_compress_context_budget_exceeded">压缩输入估算为 %1$d token，加上输出预留 %2$d token，超过后台上限 %3$d token。未发送请求，原对话和压缩检查点保持不变。请减少本次压缩范围，或缩短提示词与记忆。</string>
   <string name="chat_page_compress_output_budget_exceeded">压缩摘要达到输出上限，可能不完整。原对话和压缩检查点保持不变，请减少本次压缩范围后重试。</string>
+  <string name="setting_display_page_chat_scroll_mode_title">发送后</string>
+  <string name="setting_display_page_chat_scroll_mode_desc">将你的消息固定在顶部，或跟随回复一起滚动</string>
+  <string name="setting_display_page_chat_scroll_mode_pin">置顶我的消息</string>
+  <string name="setting_display_page_chat_scroll_mode_follow">跟随回复</string>
+  <string name="setting_page_preferences_notification_battery_optimization">忽略电池优化</string>
+  <string name="setting_page_preferences_notification_battery_optimization_on">已允许。后台生成被系统中断的可能性更低</string>
+  <string name="setting_page_preferences_notification_battery_optimization_off">未允许。系统可能会为节省电量而停止后台生成</string>
 </resources>

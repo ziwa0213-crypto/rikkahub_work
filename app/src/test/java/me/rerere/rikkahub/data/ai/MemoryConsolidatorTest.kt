@@ -51,15 +51,20 @@ class MemoryConsolidatorTest {
         val global = Assistant(enableMemory = true, useGlobalMemory = true)
         val grouped = Assistant(enableMemory = true, memoryGroupId = Uuid.random())
         val disabled = Assistant(enableMemory = false)
-        val settings = Settings(assistants = listOf(private, global, grouped, disabled),
-            pulse = PulseConfig(autoConsolidateMemory = true))
+        val settings = Settings(
+            assistants = listOf(private, global, grouped, disabled),
+            pulse = PulseConfig(autoConsolidateMemory = true)
+        )
         val resolved = settings.memoryConsolidationAssistants()
         assertEquals(listOf(private.id, global.id, grouped.id, PULSE_ASSISTANT_ID), resolved.map { it.id })
         assertEquals(listOf(PULSE_ASSISTANT_ID), resolved.filter { it.memoryId == PULSE_MEMORY_ID }.map { it.id })
         assertTrue(resolved.last().autoConsolidateMemory)
         assertEquals(listOf(private, global, grouped, disabled), settings.assistants)
-        assertEquals(listOf(private, global, grouped), settings.copy(pulse = PulseConfig(enableMemory = false))
-            .memoryConsolidationAssistants())
+        assertEquals(
+            listOf(private, global, grouped),
+            settings.copy(pulse = PulseConfig(enableMemory = false))
+                .memoryConsolidationAssistants()
+        )
     }
 
     @Test
@@ -95,7 +100,12 @@ class MemoryConsolidatorTest {
         val result = pulsePending(messages, updatedAt = timeOf(6))
         assertEquals(listOf(0, 1), result.turns.map { it.position })
         assertEquals(timeOf(3) - 1, result.consolidatedThrough)
-        val completed = messages.toMutableList().apply { set(2, assistant(3, tool("send_sms"), UIMessagePart.Text("sent"))) }
+        val completed = messages.toMutableList().apply {
+            set(
+                2,
+                assistant(3, tool("send_sms"), UIMessagePart.Text("sent"))
+            )
+        }
         assertEquals(listOf(2, 3), pulsePending(completed, result.consolidatedThrough!!).turns.map { it.position })
     }
 
@@ -249,6 +259,55 @@ class MemoryConsolidatorTest {
         assertEquals(timeOf(7) - 1, start)
         assertEquals(12, pending(longChat, consolidatedAt = start).totalTurns)
         assertEquals(0L, initialMemoryProgress(emptyList(), zone))
+    }
+
+    @Test
+    fun `first character tracking starts at the latest checkpoint and drains backlog in bounded batches`() {
+        val checkpoint = user(2, "earlier story").copy(isContextCheckpoint = true)
+        val messages = listOf(user(1, "old turn"), checkpoint) + longChat.map { message ->
+            message.copy(createdAt = minute(message.createdAt.minute + 2))
+        }
+        val start = initialMemoryProgress(messages, zone, characterMode = true)
+        val first = pending(messages, start, updatedAt = timeOf(33))
+
+        assertEquals(timeOf(2) - 1, start)
+        assertEquals(15, first.totalTurns)
+        assertEquals((0 until 12).map { 2 + it * 2 }, first.turns.map { it.position })
+        assertEquals(timeOf(27) - 1, first.consolidatedThrough)
+        val second = pending(messages, first.consolidatedThrough!!, updatedAt = timeOf(33))
+        assertEquals(listOf(26, 28, 30), second.turns.map { it.position })
+        assertEquals(3, second.totalTurns)
+        assertTrue(pending(messages, second.consolidatedThrough!!).turns.isEmpty())
+        // Work and Pulse still initialize from the last twelve turns.
+        assertEquals(timeOf(9) - 1, initialMemoryProgress(messages, zone))
+        assertEquals(timeOf(9) - 1, initialMemoryProgress(messages, zone, includeAutonomousReplies = true))
+    }
+
+    @Test
+    fun `character tracking without a checkpoint still only looks back one batch`() {
+        assertEquals(initialMemoryProgress(longChat, zone), initialMemoryProgress(longChat, zone, characterMode = true))
+        assertEquals(0L, initialMemoryProgress(emptyList(), zone, characterMode = true))
+    }
+
+    @Test
+    fun `character start uses the latest checkpoint and ignores old pending tool replies`() {
+        val first = user(2, "old summary").copy(isContextCheckpoint = true)
+        val latest = user(5, "latest summary").copy(isContextCheckpoint = true)
+        val messages = listOf(
+            user(1),
+            first,
+            user(3),
+            assistant(4, tool("pending", output = null)),
+            latest,
+            user(6),
+            assistant(7)
+        )
+        val start = initialMemoryProgress(messages, zone, characterMode = true)
+
+        assertEquals(timeOf(5) - 1, start)
+        assertEquals(listOf(5), pending(messages, start).turns.map { it.position })
+        assertEquals(timeOf(5) - 1, initialMemoryProgress(messages.take(5), zone, characterMode = true))
+        assertTrue(pending(messages.take(5), start).turns.isEmpty())
     }
 
     @Test

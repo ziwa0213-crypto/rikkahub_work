@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
@@ -84,6 +85,7 @@ import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.event.GenerationOutcome
+import me.rerere.rikkahub.data.files.ChatDraftStore
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
@@ -131,9 +133,14 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatService"
+
+// 一轮回复里连续调用工具可以跑很久，每隔这么久把已经执行完的步骤落一次库
+private val TurnCheckpointInterval = 30.seconds
 
 data class ChatError(
     val id: Uuid = Uuid.random(),
@@ -212,6 +219,7 @@ class ChatService(
     private val filesManager: FilesManager,
     private val folderRepository: FolderRepository,
     private val backgroundShellManager: BackgroundShellManager,
+    private val draftStore: ChatDraftStore,
 ) {
     private val pulseEffects by lazy {
         val preferences = context.getSharedPreferences("pulse_runs", android.content.Context.MODE_PRIVATE)
@@ -286,7 +294,6 @@ class ChatService(
         onSessionRemoved = memoryConsolidationScheduler::onConversationLeft,
     )
 
-    // 错误状态
     private val _errors = MutableStateFlow<List<ChatError>>(emptyList())
     val errors: StateFlow<List<ChatError>> = _errors.asStateFlow()
 
@@ -336,9 +343,12 @@ class ChatService(
         _errors.value = emptyList()
     }
 
-    // 生成完成流
     private val _generationDoneFlow = MutableSharedFlow<Uuid>()
     val generationDoneFlow: SharedFlow<Uuid> = _generationDoneFlow.asSharedFlow()
+
+    // 会话被删除后发出，还开着这个会话的页面据此清空输入框（草稿和附件已经删掉了）
+    private val _conversationDeletedFlow = MutableSharedFlow<Uuid>(extraBufferCapacity = 16)
+    val conversationDeletedFlow: SharedFlow<Uuid> = _conversationDeletedFlow.asSharedFlow()
 
     fun cleanup() = runCatching { sessionManager.cleanup() }
 
@@ -544,6 +554,10 @@ class ChatService(
 
     // ---- 初始化对话 ----
 
+    /** 会话是否已经落库；内存里没有这个会话时按已落库处理 */
+    fun isConversationPersisted(conversationId: Uuid): Boolean =
+        sessionManager.snapshot().firstOrNull { it.id == conversationId }?.existsInDatabase ?: true
+
     suspend fun initializeConversation(conversationId: Uuid) {
         withLoadedSession(conversationId) { session ->
             val conversation = session.state.value
@@ -575,7 +589,7 @@ class ChatService(
         block(session)
     }
 
-    // 新建对话, 并添加预设消息
+    // 带上助手的预设消息
     private suspend fun newConversation(conversationId: Uuid): Conversation {
         return settingsStore.awaitLoaded().newChatConversation(conversationId)
             ?: error(context.getString(R.string.character_no_selection))
@@ -749,7 +763,6 @@ class ChatService(
                 val assistant = settings.getStoredAssistantOf(conversation)
                 val processedContent = if (conversation.isGroupChat()) queued.parts else queued.parts.replaceUserRegexes(assistant)
 
-                // 添加消息到列表
                 val previousIds = session.state.value.currentMessages.mapTo(HashSet()) { it.id }
                 // 等待中的通知存成用户消息之前的节点：写进回复的话，重新生成时就丢了。
                 // 不回复时留在收件箱，这一轮结束后单独开一轮
@@ -997,6 +1010,7 @@ class ChatService(
             // 上一段是压缩后新开的；摘要加系统提示词本身就超过阈值时再压也没用，这一轮不再压缩
             var afterCompression = false
             var compressionUseless = false
+            var lastCheckpoint = TimeSource.Monotonic.markNow()
             try {
                 while (true) {
                     val replyNodeId = target.nodeId
@@ -1023,6 +1037,14 @@ class ChatService(
                                 return@pause false
                             }
                             true
+                        },
+                        onMessageUpdated = { message ->
+                            if (message.endsWithExecutedTool() &&
+                                lastCheckpoint.elapsedNow() >= TurnCheckpointInterval
+                            ) {
+                                lastCheckpoint = TimeSource.Monotonic.markNow()
+                                saveTurnCheckpoint(session)
+                            }
                         },
                     ) }
                     if (finishReason != AgentFinishReason.Paused) break
@@ -1079,6 +1101,23 @@ class ChatService(
                 conversationId = conversationId,
             )
             return TurnResult.Failed
+        } catch (e: OutOfMemoryError) {
+            appEventBus.tryEmit(AppEvent.ChatGenerationEnded(
+                conversationId, senderName, null, GenerationOutcome.FAILED, e.message,
+            ))
+            session.inbox.pause()
+            Log.e(TAG, "runTurn: out of memory", e)
+            Logging.log(TAG, "runTurn: $e")
+            addError(
+                IllegalStateException(
+                    "Out of memory while building the request. The conversation likely contains too many " +
+                        "or too large images; remove some of them or start a new conversation.",
+                    e,
+                ),
+                conversationId,
+                title = context.getString(R.string.error_title_generation),
+            )
+            return TurnResult.Failed
         } catch (e: Exception) {
             // 兜底取消 Live Update 通知（生成开始前失败时上面的 finally 不会执行）
             appEventBus.tryEmit(AppEvent.ChatGenerationEnded(
@@ -1121,6 +1160,7 @@ class ChatService(
         senderName: String,
         takePendingParts: suspend () -> List<UIMessagePart> = session.inbox::takeNotices,
         pauseAfterTools: (UIMessage) -> Boolean = { false },
+        onMessageUpdated: suspend (UIMessage) -> Unit = {},
         transform: (UIMessage) -> UIMessage = { it },
     ): AgentFinishReason {
         val (request, hooks) = requestFactory.createAgent(turn, history, session.processingStatus,
@@ -1136,6 +1176,7 @@ class ChatService(
                     session.update { it.upsertMessage(replyNodeId, message) }
                     session.replyMessageId.value = message.id
                     appEventBus.tryEmit(AppEvent.ChatGenerationUpdate(session.id, message, senderName))
+                    onMessageUpdated(message)
                     sanitized?.let { result ->
                         val match = result.matches.firstOrNull { it.blocked } ?: result.matches.first()
                         throw DeepSeekWebPseudoToolException(match.toolName, match.blocked)
@@ -1156,6 +1197,7 @@ class ChatService(
         var senderName = ""
         var outcome = GenerationOutcome.SUCCESS
         var failureMessage: String? = null
+        var lastCheckpoint = TimeSource.Monotonic.markNow()
         try {
             var regenerateSender: UIMessageAnnotation.GroupSender? = null
             if (regenerateNodeId != null) {
@@ -1253,8 +1295,21 @@ class ChatService(
                         .withGroupSender(groupSender, groupSenderName)
                     session.update { it.upsertMessage(replyNodeId, response) }
                 }
-                val reason = runAgentForSession(session, requestTurn, session.state.value.currentMessages,
-                    replyNodeId, senderName) { message ->
+                val reason = runAgentForSession(
+                    session = session,
+                    turn = requestTurn,
+                    history = session.state.value.currentMessages,
+                    replyNodeId = replyNodeId,
+                    senderName = senderName,
+                    onMessageUpdated = { message ->
+                        if (message.endsWithExecutedTool() &&
+                            lastCheckpoint.elapsedNow() >= TurnCheckpointInterval
+                        ) {
+                            lastCheckpoint = TimeSource.Monotonic.markNow()
+                            saveTurnCheckpoint(session)
+                        }
+                    },
+                ) { message ->
                     message.withGroupSender(groupSender, groupSenderName)
                         .stripSelfSpeakerPrefix(groupSenderName).applyGroupQuotes(availableQuotes)
                 }
@@ -1281,6 +1336,22 @@ class ChatService(
             outcome = GenerationOutcome.CANCELLED
             groupRounds.remove(conversationId)
             throw error
+        } catch (error: OutOfMemoryError) {
+            outcome = GenerationOutcome.FAILED
+            failureMessage = error.message
+            groupRounds.remove(conversationId)
+            session.inbox.pause()
+            Log.e(TAG, "runGroupTurn: out of memory", error)
+            addError(
+                IllegalStateException(
+                    "Out of memory while building the request. The conversation likely contains too many " +
+                        "or too large images; remove some of them or start a new conversation.",
+                    error,
+                ),
+                conversationId,
+                title = context.getString(R.string.error_title_generation),
+            )
+            return TurnResult.Failed
         } catch (error: Exception) {
             outcome = GenerationOutcome.FAILED
             failureMessage = error.message
@@ -1300,6 +1371,17 @@ class ChatService(
                     failureMessage,
                 ))
             }
+        }
+    }
+
+    // 中途落库只是多一层保险，失败了不影响这一轮继续，结束时还会再存一次
+    private suspend fun saveTurnCheckpoint(session: ConversationSession) {
+        try {
+            session.flush()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to save turn checkpoint for ${session.id}", e)
         }
     }
 
@@ -1412,7 +1494,10 @@ class ChatService(
     // ---- 压缩对话历史 ----
 
     /**
-     * 把上一个检查点之后的消息压缩成摘要检查点。
+     * 开始把上一个检查点之后的消息压缩成摘要检查点，不等它完成。
+     *
+     * 压缩和生成一样在会话的任务槽里跑：聊天页显示压缩中，切换对话、离开页面都不影响，停止生成可以取消；
+     * 失败报告到这个对话的错误里。返回失败只表示没能开始，比如正在生成。
      *
      * [keepRecentMessages] 为 0 时压缩全部消息，请求和上一轮对话前缀一致，缓存命中最好；
      * 大于 0 时最近的这些消息不参与压缩、留在检查点之后，对话已经超出模型上下文、整段发不出去时用来缩小压缩请求。
@@ -1422,9 +1507,8 @@ class ChatService(
         additionalPrompt: String,
         keepRecentMessages: Int = 0,
     ): Result<Unit> = runCatching {
-        withLoadedSession<Unit>(conversationId) { session ->
-            val result = CompletableDeferred<Unit>()
-            val job = synchronized(session) {
+        withLoadedSession(conversationId) { session ->
+            synchronized(session) {
                 // 生成中的回复还没写完，压缩不到它，检查点也不能插到它前面。
                 // 等审批时允许压缩：保留区可以把待审批的工具留在检查点之后
                 check(session.getJob() == null) { context.getString(R.string.chat_page_compress_blocked_generating) }
@@ -1433,15 +1517,12 @@ class ChatService(
                     additionalPrompt = additionalPrompt,
                     keepRecentMessages = keepRecentMessages,
                     clearSuggestions = true,
-                    onResult = result::completeWith,
-                )
-            }
-            try {
-                result.await()
-            } catch (e: CancellationException) {
-                // 压缩弹窗取消时调用方被取消，压缩任务跟着取消
-                job.cancel()
-                throw e
+                ) { result ->
+                    // 停止生成取消的不算失败，addError 会忽略
+                    result.onFailure { e ->
+                        addError(e, session.id, title = context.getString(R.string.error_title_compress_conversation))
+                    }
+                }
             }
         }
     }
@@ -1460,7 +1541,7 @@ class ChatService(
             val conversation = synchronized(session) {
                 check(!session.isGenerating && session.state.value.isGroupChat() &&
                     !session.state.value.isAwaitingToolApproval) { context.getString(R.string.group_compress_busy) }
-                session.setJob(reservation, cancelPrevious = false)
+                session.setJob(reservation, cancelPrevious = false, activity = SessionActivity.Compressing)
                 session.state.value
             }
             val incarnation = session.incarnation
@@ -1953,6 +2034,8 @@ class ChatService(
             previous?.let { filesManager.deleteChatFiles(it.files) }
         }
         sessionManager.removeIfIdle(session)
+        draftStore.discard(conversationId)
+        _conversationDeletedFlow.emit(conversationId)
         // 后台命令随会话一起终止, 撤销删除也不会恢复; 终止要等宽限期, 不阻塞删除
         appScope.launch { backgroundShellManager.killConversation(conversationId) }
     }
@@ -1992,7 +2075,6 @@ class ChatService(
 
                     if (messageText.isBlank()) return@withSession
 
-                    // Set loading state for translation
                     val loadingText = context.getString(R.string.translating)
                     session.update { it.withTranslation(message.id, loadingText) }
 
@@ -2001,14 +2083,12 @@ class ChatService(
                         sourceText = messageText,
                         targetLanguage = targetLanguage
                     ) { translatedText ->
-                        // Update translation field in real-time
                         session.update { it.withTranslation(message.id, translatedText) }
-                    }.collect { /* Final translation already handled in onStreamUpdate */ }
+                    }.collect()
 
                     session.flush()
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    // Clear translation field on error
                     if (session.isInitialized) session.update { it.withTranslation(message.id, null) }
                     addError(e, conversationId, title = context.getString(R.string.error_title_translate_message))
                 }
@@ -2111,7 +2191,7 @@ class ChatService(
         deleteMessage(conversationId, message.id, failIfMissing = false)
     }
 
-    // 停止当前会话生成任务（不清理会话缓存）
+    // 不清理会话缓存
     suspend fun stopGeneration(conversationId: Uuid) {
         groupRounds.remove(conversationId)
         val session = sessionManager.get(conversationId) ?: return
@@ -2124,3 +2204,7 @@ class ChatService(
         if (session.isInitialized) finishInterruptedPendingTools(session)
     }
 }
+
+// 一批工具按顺序执行，最后一个有了结果就是都执行完了；模型开始回复后末尾是新内容，不再成立
+private fun UIMessage.endsWithExecutedTool(): Boolean =
+    (parts.lastOrNull() as? UIMessagePart.Tool)?.isExecuted == true

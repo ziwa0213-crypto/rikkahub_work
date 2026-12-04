@@ -1,5 +1,12 @@
 # RikkaHub 二次开发功能台账
 
+## [角色做梦提示词与记忆文件组织] 2026-12-04（源码增量）
+
+- 角色整理改用独立的角色记忆提示词与 `[profile]`、`[style]`、`[preference]`、`[event]`、`[relation]`、`[world]` 条目前缀，按主题组织文件；通用记忆格式原文及工作模式 `[stated]` 体系保持不变。
+- 角色输入增加最新压缩检查点摘要（限长并计入预算）；首次跟踪有检查点时从该检查点开始，无检查点仍限最近 12 轮，12 轮批次上限保留。工作/群组/脉搏未改。
+- 新增/更新定向 JVM 覆盖提示词隔离、摘要和预算、初始进度及批次边界；详细边界和验收状态见 `docs/character-dream-prompt-20261204.md` 与根 `DELIVERY.md`。
+- 基线 `3.3.1-work.4 / 213`、DB34、资源数和 UI 不变；本轮不构建 APK/AAB/ZIP，不提交、推送、打 tag 或发布。
+
 ## [做梦输入超限与后台预算] 2026-12-02（源码增量）
 
 - 新增 ContextBudget.kt 与 MemoryConsolidationBudget.kt，统一做梦/压缩/风格强化后台请求的估算窗口、完整消息/工具成本、输出预留和裁剪。MemoryConsolidator.kt 的 pending/initial/recentContext 均以最近压缩点为下界；MemoryPrompts.kt 仅给整理输入新增逐条记忆条数参数，普通记忆格式/工具契约保持。
@@ -635,7 +642,6 @@
 - F014 上游重套：AssistantMemoryPage 的回调参数和并列导入按钮、三份资源；群页/新组件为 fork 独有。原 MemoryPickerDialog、MemoryGroupSelector、AssistantDetailVM、MemoryRepository、MemoryDAO、Room26 均保持不变。
 - 自动验证包含 CredentialFilter / BrowserHighRisk、URL/UA/八工具分级/脚本参数，以及记忆来源去重/空桶/会话级作用域测试。实际结果和手机待验清单随本批交付记录；不能把 JVM 或脚本夹具写成真实 WebView/供应商实测。
 - 提交定位：当前未提交，无本批 commit hash。后续取得独立提交后用 `git revert <F013或F014提交SHA>` 回退；当前按以上文件逐项反向应用工作区增量，不整文件 checkout/reset，不回退 work.3。为兼容已存设置，browserDesktopMode 新字段/default 建议保留并停用入口，不能因回退破坏既有字段。
-
 
 ## [F013 搜索补充 / 后台修复] 2.5.6-work.4 / 197（2026-10-19，本地 Release 已构建，尚未发布）
 

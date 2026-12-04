@@ -6,6 +6,7 @@ import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.ai.prompts.MemoryConsolidationConversation
+import me.rerere.rikkahub.data.ai.prompts.buildCharacterMemoryConsolidationPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryConsolidationInput
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryConsolidationPrompt
 import me.rerere.rikkahub.data.ai.tools.dialogueMessages
@@ -20,8 +21,12 @@ internal data class MemoryConsolidationLimits(
     val rowMemories: Int = 200,
 )
 
-internal data class MemoryConsolidationBatch(val conversation: Conversation, val pending: PendingMemoryTurns) {
-    fun input(limits: MemoryConsolidationLimits): MemoryConsolidationConversation {
+internal data class MemoryConsolidationBatch(
+    val conversation: Conversation,
+    val pending: PendingMemoryTurns,
+    val summary: String = "",
+) {
+    fun input(limits: MemoryConsolidationLimits, characterMode: Boolean = false): MemoryConsolidationConversation {
         val firstPosition = pending.turns.first().position
         return MemoryConsolidationConversation(
             id = conversation.id.toString(),
@@ -31,6 +36,7 @@ internal data class MemoryConsolidationBatch(val conversation: Conversation, val
                 .toMemoryTranscript(500, 500, tokenBounded = true),
             newTurns = pending.turns.flatMap { it.messages }
                 .toMemoryTranscript(limits.userLength, limits.assistantLength, tokenBounded = true),
+            summary = if (characterMode) ContextBudget.truncateText(summary, 1_500, 1_500) else "",
         )
     }
 
@@ -63,8 +69,14 @@ internal fun memoryConsolidationMessages(
     model: Model,
     tools: List<Tool>,
     fullReview: Boolean,
+    characterMode: Boolean = false,
 ): List<UIMessage> {
-    val system = (listOf(buildMemoryConsolidationPrompt(fullReview)) + tools.map { it.systemPrompt(model, messages) })
+    val prompt = if (characterMode) {
+        buildCharacterMemoryConsolidationPrompt(fullReview)
+    } else {
+        buildMemoryConsolidationPrompt(fullReview)
+    }
+    val system = (listOf(prompt) + tools.map { it.systemPrompt(model, messages) })
         .filter { it.isNotBlank() }.joinToString("\n")
     return listOf(UIMessage.system(system)) + messages
 }
@@ -77,6 +89,7 @@ internal fun planMemoryConsolidation(
     rowMemories: List<RowMemory>,
     batches: List<MemoryConsolidationBatch>,
     fullReview: Boolean,
+    characterMode: Boolean = false,
 ): MemoryConsolidationPlan {
     var selected = batches.take(8)
     var limits = MemoryConsolidationLimits()
@@ -84,12 +97,13 @@ internal fun planMemoryConsolidation(
         val messages = listOf(UIMessage.user(buildMemoryConsolidationInput(
             files = files,
             rowMemories = rowMemories,
-            conversations = selected.map { it.input(limits) },
+            conversations = selected.map { it.input(limits, characterMode) },
             rowMemoryLimit = limits.rowMemories,
+            characterMode = characterMode,
         )))
         return MemoryConsolidationPlan(selected, messages, ContextBudget.measure(
             model,
-            memoryConsolidationMessages(messages, model, tools, fullReview),
+            memoryConsolidationMessages(messages, model, tools, fullReview, characterMode),
             tools,
         ), limits)
     }

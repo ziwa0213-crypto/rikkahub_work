@@ -669,8 +669,6 @@
   <string name="setting_display_page_code_block_auto_wrap_title">程式碼區塊自動換行</string>
   <string name="setting_display_page_create_new_conversation_on_start_desc">當應用程式啟動時，自動建立一個新的對話</string>
   <string name="setting_display_page_create_new_conversation_on_start_title">啟動時新建對話</string>
-  <string name="setting_display_page_enable_auto_scroll_desc">AI 正在產生內容時，自動捲動至底部</string>
-  <string name="setting_display_page_enable_auto_scroll_title">自動滾動</string>
   <string name="setting_display_page_enable_blur_effect_desc">在聊天輸入列啟用模糊效果</string>
   <string name="setting_display_page_enable_blur_effect_title">啟用模糊效果</string>
   <string name="setting_display_page_enable_latex_rendering_desc">使用 LaTeX 語法呈現數學表達式與公式</string>
@@ -2908,4 +2906,11 @@
   <string name="backup_page_workspaces_database_hint">勾選工作區檔案會自動勾選並鎖定聊天記錄（資料庫）。還原時依歸屬實體 ID 比對工作區目錄，不依名稱比對。</string>
   <string name="chat_page_compress_context_budget_exceeded">壓縮輸入估計為 %1$d token，加上輸出預留 %2$d token，超過背景上限 %3$d token。未傳送請求，原對話和壓縮檢查點維持不變。請減少本次壓縮範圍，或縮短提示詞與記憶。</string>
   <string name="chat_page_compress_output_budget_exceeded">壓縮摘要達到輸出上限，可能不完整。原對話和壓縮檢查點維持不變，請減少本次壓縮範圍後重試。</string>
+  <string name="setting_page_preferences_notification_battery_optimization">忽略電池最佳化</string>
+  <string name="setting_page_preferences_notification_battery_optimization_on">已允許。背景生成較不容易被系統停止</string>
+  <string name="setting_page_preferences_notification_battery_optimization_off">未允許。系統可能會為了節省電量而停止背景生成</string>
+  <string name="setting_display_page_chat_scroll_mode_title">傳送後</string>
+  <string name="setting_display_page_chat_scroll_mode_desc">讓您的訊息保持在頂端，或隨回覆一起捲動</string>
+  <string name="setting_display_page_chat_scroll_mode_pin">釘選我的訊息</string>
+  <string name="setting_display_page_chat_scroll_mode_follow">跟隨回覆</string>
 </resources>

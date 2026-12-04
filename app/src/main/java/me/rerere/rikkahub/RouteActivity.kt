@@ -472,9 +472,8 @@ class RouteActivity : ComponentActivity() {
                         if (recent != null) {
                             Screen.Chat(recent.id.toString())
                         } else {
-                            val id = Uuid.random()
-                            roleSettings.newChatConversation(id)?.let { conversationRepository.insertConversation(it) }
-                            Screen.Chat(id.toString())
+                            // 与工作模式一致：先进空的新对话，发第一条消息时才落库
+                            Screen.Chat(Uuid.random().toString())
                         }
                     }
                 }

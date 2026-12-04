@@ -6,11 +6,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.net.toFile
 import androidx.core.net.toUri
-import java.io.File
-import java.io.InputStream
 import kotlinx.coroutines.CancellationException
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -25,6 +21,10 @@ import me.rerere.rikkahub.data.repository.FilesRepository
 import me.rerere.rikkahub.utils.exportImage
 import me.rerere.rikkahub.utils.exportImageFile
 import me.rerere.rikkahub.utils.getActivity
+import java.io.File
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -110,7 +110,10 @@ class FilesManager(
     /** Missing or unreadable sources keep their original reference at the caller. */
     internal fun copyCharacterChatAttachment(uri: Uri, conversationId: kotlin.uuid.Uuid): Uri? =
         copyChatFiles(
-            listOf(uri), "${FileFolders.UPLOAD}/$conversationId", { it }, throwOnFailure = true,
+            listOf(uri),
+            "${FileFolders.UPLOAD}/$conversationId",
+            { it },
+            throwOnFailure = true,
             skipUnreadableSource = true,
         ).firstOrNull()
 
@@ -233,7 +236,9 @@ class FilesManager(
                                 val urls = createChatFilesByByteArrays(listOf(byteArray))
                                 Log.i(
                                     TAG,
-                                    "convertBase64ImagePartToLocalFile: convert base64 img to ${urls.joinToString(", ")}"
+                                    "convertBase64ImagePartToLocalFile: convert base64 img to ${urls.joinToString(
+                                        ", "
+                                    )}"
                                 )
                                 part.copy(
                                     url = urls.first().toString(),
@@ -374,8 +379,11 @@ class FilesManager(
     suspend fun syncFolder(folder: String = FileFolders.UPLOAD): SyncResult = withContext(Dispatchers.IO) {
         val dir = File(context.filesDir, folder)
         val diskFiles = if (dir.exists()) {
-            (if (folder == FileFolders.UPLOAD) dir.walkTopDown().filter { it.isFile }.toList()
-            else dir.listFiles()?.filter { it.isFile })
+            (if (folder == FileFolders.UPLOAD) {
+                dir.walkTopDown().filter { it.isFile }.toList()
+            } else {
+                dir.listFiles()?.filter { it.isFile }
+            })
                 ?: return@withContext SyncResult(inserted = 0, removed = 0)
         } else {
             emptyList()
@@ -571,6 +579,7 @@ object FileFolders {
     const val FONTS = "fonts"
     const val TOOL_OUTPUTS = "tool_outputs"
     const val MEDIA_CREATION = "media_creation"
+    const val CHAT_DRAFTS = "chat_drafts"
 }
 
 suspend fun FilesManager.saveUploadFromUri(

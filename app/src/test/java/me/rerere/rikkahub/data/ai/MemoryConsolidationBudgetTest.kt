@@ -8,7 +8,9 @@ import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.prompts.buildCharacterMemoryConsolidationPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryConsolidationInput
+import me.rerere.rikkahub.data.ai.prompts.buildMemoryConsolidationPrompt
 import me.rerere.rikkahub.data.ai.tools.dialogueMessages
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.MemoryFile
@@ -32,8 +34,8 @@ class MemoryConsolidationBudgetTest {
         val pending = pendingMemoryTurns(conversation.dialogueMessages(), time(119), mark, zone)
         return MemoryConsolidationBatch(conversation, pending)
     }
-    private fun plan(batches: List<MemoryConsolidationBatch>, files: List<MemoryFile> = emptyList(), rows: List<RowMemory> = emptyList(), model: Model = this.model, tools: List<Tool> = emptyList(), fullReview: Boolean = false) =
-        planMemoryConsolidation(model, tools, files, rows, batches, fullReview)
+    private fun plan(batches: List<MemoryConsolidationBatch>, files: List<MemoryFile> = emptyList(), rows: List<RowMemory> = emptyList(), model: Model = this.model, tools: List<Tool> = emptyList(), fullReview: Boolean = false, characterMode: Boolean = false) =
+        planMemoryConsolidation(model, tools, files, rows, batches, fullReview, characterMode)
 
     @Test fun normalInputsRetainEveryBatchContextRowAndExistingPromptFormat() {
         val source = listOf(batch(dialogue(2)), batch(dialogue(3)))
@@ -194,5 +196,79 @@ class MemoryConsolidationBudgetTest {
         val pulse = messages + message(4, MessageRole.ASSISTANT, "autonomous")
         val pending = pendingMemoryTurns(pulse, time(5), 0, zone, includeAutonomousReplies = true)
         assertEquals(listOf(3), pending.turns.map { it.position })
+    }
+
+    @Test fun characterSummaryIsBoundedInRequestCopiesAndSurvivesTurnReduction() {
+        val original = "往".repeat(1_496) + "😀".repeat(3_000)
+        val source = batch(dialogue(12)).copy(summary = original)
+        val input = source.input(MemoryConsolidationLimits(), characterMode = true)
+
+        assertTrue(input.summary.endsWith("..."))
+        assertTrue(input.summary.length <= 1_500)
+        assertTrue(ContextBudget.estimateTokens(input.summary) <= 1_500)
+        assertFalse(input.summary.dropLast(3).last().isHighSurrogate())
+        assertEquals(original, source.summary)
+        assertEquals(input.summary, source.takeTurns(3, zone).input(MemoryConsolidationLimits(), true).summary)
+        assertEquals("", source.input(MemoryConsolidationLimits()).summary)
+    }
+
+    @Test fun shortCharacterSummaryAndOriginalMessagePositionsAreRetained() {
+        val checkpoint = message(3, MessageRole.USER, "earlier story").copy(isContextCheckpoint = true)
+        val source = batch(dialogue(1, "old secret") + checkpoint +
+            listOf(message(4, MessageRole.USER, "continue"), message(5, MessageRole.ASSISTANT, "The promise was kept")))
+            .copy(summary = checkpoint.toText())
+        val input = source.input(MemoryConsolidationLimits(), characterMode = true)
+
+        assertEquals("earlier story", input.summary)
+        assertEquals("", input.recentContext)
+        assertTrue(input.newTurns.contains("[USER #3]: continue"))
+        assertTrue(input.newTurns.contains("[ASSISTANT #4]: The promise was kept"))
+        assertFalse(input.newTurns.contains("old secret"))
+        assertFalse(input.newTurns.contains("earlier story"))
+    }
+
+    @Test fun characterSummaryPromptAndToolSchemaAreIncludedInTheFullRequestBudget() {
+        val source = batch(dialogue(2)).copy(summary = "故".repeat(10_000))
+        val tools = listOf(Tool("memory_read", "read", systemPrompt = { _, _ -> "tool system" }, execute = { emptyList() }))
+        for (fullReview in listOf(false, true)) {
+            val result = plan(listOf(source), tools = tools, fullReview = fullReview, characterMode = true)
+            val request = memoryConsolidationMessages(result.messages, model, tools, fullReview, characterMode = true)
+            val withoutSummary = plan(listOf(source.copy(summary = "")), tools = tools,
+                fullReview = fullReview, characterMode = true)
+
+            assertTrue(result.budget.fits)
+            assertEquals(ContextBudget.measure(model, request, tools), result.budget)
+            assertTrue(result.budget.inputTokens > withoutSummary.budget.inputTokens + 1_000)
+            assertEquals(buildCharacterMemoryConsolidationPrompt(fullReview) + "\ntool system", request.first().toText())
+            assertTrue(result.messages.single().toText().contains("<conversation_summary>"))
+            assertFalse(result.messages.single().toText().contains(source.summary))
+        }
+    }
+
+    @Test fun nonCharacterRequestsKeepTheSamePromptAndInputEvenWhenABatchHasSummary() {
+        val plain = batch(dialogue(2))
+        val withSummary = plain.copy(summary = "role only summary")
+        val expected = plan(listOf(plain))
+        val actual = plan(listOf(withSummary))
+
+        assertEquals(expected.budget, actual.budget)
+        assertEquals(expected.messages.single().toText(), actual.messages.single().toText())
+        assertFalse(actual.messages.single().toText().contains("conversation_summary"))
+        for (fullReview in listOf(false, true)) {
+            assertEquals(buildMemoryConsolidationPrompt(fullReview),
+                memoryConsolidationMessages(actual.messages, model, emptyList(), fullReview).first().toText())
+        }
+    }
+
+    @Test fun characterSummaryCannotBypassAnImpossibleBudgetOrAdvanceSourceProgress() {
+        val source = batch(dialogue(12, "问".repeat(4_000), "答".repeat(1_500))).copy(summary = "史".repeat(20_000))
+        val originalProgress = source.pending.consolidatedThrough
+        val result = plan(listOf(source), files = listOf(MemoryFile("/profile.md", "档".repeat(40_000), 0)),
+            characterMode = true)
+
+        assertFalse(result.budget.fits)
+        assertEquals(originalProgress, source.pending.consolidatedThrough)
+        assertEquals(12, source.pending.turns.size)
+        assertEquals(20_000, source.summary.length)
     }
 }

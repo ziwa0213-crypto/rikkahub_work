@@ -1,8 +1,5 @@
 package me.rerere.ai.provider.providers.google
 
-import me.rerere.ai.provider.ProviderHttpException
-import me.rerere.ai.provider.providerStreamFailure
-
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -31,9 +28,11 @@ import me.rerere.ai.core.TokenUsage
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Modality
 import me.rerere.ai.provider.ModelAbility
+import me.rerere.ai.provider.ProviderHttpException
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.provider.TextGenerationResult
+import me.rerere.ai.provider.providerStreamFailure
 import me.rerere.ai.provider.providers.PartGroup
 import me.rerere.ai.provider.providers.groupPartsByToolBoundary
 import me.rerere.ai.provider.stream.SseEvent
@@ -168,7 +167,10 @@ internal class InteractionsAPI(
                 } catch (e: Throwable) {
                     Log.w(TAG, "onFailure: failed to parse from $bodyRaw")
                 } finally {
-                    close(providerStreamFailure(response?.code, bodyRaw, exception, response?.header("Content-Type")) ?: Exception("Stream failed"))
+                    close(
+                        providerStreamFailure(response?.code, bodyRaw, exception, response?.header("Content-Type"))
+                            ?: Exception("Stream failed")
+                    )
                 }
             }
 
@@ -282,7 +284,8 @@ internal class InteractionsAPI(
         }
         ReasoningLevel.LOW -> "low"
         ReasoningLevel.MEDIUM -> "medium"
-        else -> "high" // HIGH, XHIGH, MAX
+        ReasoningLevel.HIGH -> "high"
+        ReasoningLevel.XHIGH, ReasoningLevel.MAX -> "xhigh"
     }
 
     internal fun buildInput(messages: List<UIMessage>): JsonArray = buildJsonArray {

@@ -41,6 +41,7 @@ import me.rerere.rikkahub.ui.pages.group.components.NewGroupDialog
 import me.rerere.rikkahub.ui.pages.group.components.GroupBackground
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.pages.chat.ChatList
+import me.rerere.rikkahub.ui.pages.chat.ChatScrollAnchorState
 import me.rerere.rikkahub.ui.pages.chat.rememberChatSelectionState
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.MessageNode
@@ -62,6 +63,7 @@ fun GroupChatContent(
     onQuote: (UIMessageAnnotation.GroupQuote) -> Unit = {},
     onMention: (String) -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
+    scrollAnchor: ChatScrollAnchorState,
     topBar: (@Composable () -> Unit)? = null,
     onToggleFavorite: ((MessageNode) -> Unit)? = null,
 ) {
@@ -70,6 +72,7 @@ fun GroupChatContent(
     val conversation by vm.conversation.collectAsStateWithLifecycle()
     val conversationId by vm.selectedConversationId.collectAsStateWithLifecycle()
     val loadingJob by vm.conversationJob.collectAsStateWithLifecycle()
+    val compressing by vm.isCompressing.collectAsStateWithLifecycle()
     val processingStatus by vm.processingStatus.collectAsStateWithLifecycle()
     val errors by vm.errors.collectAsStateWithLifecycle()
     val compressedCount by vm.compressedMessageCount.collectAsStateWithLifecycle()
@@ -109,12 +112,17 @@ fun GroupChatContent(
                     CompositionLocalProvider(LocalGroupChatContext provides group) {
                     ChatList(innerPadding = contentPadding, conversation = conversation!!,
                         state = listState, previewListState = rememberLazyListState(),
-                        selectionState = rememberChatSelectionState(), loading = loadingJob != null,
-                        processingStatus = processingStatus, previewMode = false, onPreviewModeChange = {},
+                        selectionState = rememberChatSelectionState(), scrollAnchor = scrollAnchor,
+                        loading = loadingJob != null, compressing = compressing,
+                        processingStatus = if (compressing) stringResource(R.string.chat_page_compressing) else processingStatus,
+                        previewMode = false, onPreviewModeChange = {},
                         settings = settings, hazeState = hazeState,
                         errors = errors.filter { it.conversationId == conversationId },
                         onDismissError = vm::dismissError, onClearAllErrors = vm::clearErrors,
-                        onRegenerate = vm::regenerate, onDelete = vm::deleteMessage,
+                        onRegenerate = { message ->
+                            scrollAnchor.anchorTurnOf(conversation!!.messageNodes, message.id)
+                            vm.regenerate(message)
+                        }, onDelete = vm::deleteMessage,
                         onEdit = { if (loadingJob == null) { vm.inputState.editingMessage = it.id; vm.inputState.setContents(it.parts) } },
                         onForkMessage = { vm.forkMessage(group.id, it) }, onUpdateMessage = vm::updateNode,
                         onToolApproval = vm::handleToolApproval, onToolAnswer = vm::handleToolAnswer,

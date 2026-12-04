@@ -1,6 +1,8 @@
 package me.rerere.rikkahub.di
 
 import android.content.Context
+import me.rerere.rikkahub.AppScope
+import me.rerere.rikkahub.data.files.ChatDraftStore
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.repository.ConversationRepository
@@ -18,7 +20,6 @@ import me.rerere.workspace.ProotShellRunner
 import me.rerere.workspace.RootfsInstaller
 import me.rerere.workspace.WorkspaceBindMount
 import me.rerere.workspace.WorkspaceManager
-import me.rerere.rikkahub.AppScope
 import me.rerere.workspace.rootfs.RootfsCatalog
 import me.rerere.workspace.rootfs.RootfsIndexClient
 import me.rerere.workspace.ssh.SshConnectionPool
@@ -108,6 +109,10 @@ val repositoryModule = module {
 
     single {
         FilesManager(get(), get(), get())
+    }
+
+    single {
+        ChatDraftStore(get(), get())
     }
 
     single {

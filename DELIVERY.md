@@ -1,3 +1,42 @@
+# 2026-12-04：合并上游 3.3.4（3.3.4-work.1 / 214）
+
+在 3.3.1-work.4 / 213（DB34）基础上合并固定上游 tag `3.3.4` / `4a05c4087a7a1149b8eb46d74443fac5db606b58`，目标版本 `3.3.4-work.1 / 214`。保留角色、群组、脉搏、角色做梦提示词、后台预算、QuickStartCard/needsSetup；DB34、应用身份图标、签名读取、现有依赖和个人构建菜单保持。
+
+本轮接入工作/角色/脉搏会话草稿、发送后滚动选择、后台手动压缩、APIMart、Gemini 高推理强度、通知电池优化入口、语音常亮及上游缺陷修复。分享文件只经原附件路由一次，保留聊天/工作区分类；群组继续使用独立输入管理，发送与置顶重生成接入滚动选择，后台压缩显示对应状态。滚动索引计入脉搏顶部卡片，供应商加载动画保持。旧自动滚动配置升级后默认「跟随回复」，实际可选置顶/跟随两项。
+
+补充修正：角色模式冷启动不再预先创建并插入空会话。没有可复用的上次会话时只打开具有随机 ID 的未落库对话；角色归属、开场白和配置由原懒创建路径在首次发送时补上。`create_new_conversation_on_start=false` 的 recent 校验、`CHAT` / `GROUP` / `PULSE` 启动分支及角色列表开始聊天行为均未改。
+
+## 最终验证
+
+- 最终命令：`./gradlew :app:compileGithubDebugKotlin :app:testGithubDebugUnitTest :ai:testDebugUnitTest :mediagen:testDebugUnitTest :speech:testDebugUnitTest spotlessCheck --console=plain`，**BUILD SUCCESSFUL**，用时 3 分 22 秒；265 tasks（10 executed、255 up-to-date）。仅编译与 JVM/格式检查，未执行 assemble 或 Lint。
+- App GitHub Debug：175 个套件、1,204 项，1 项跳过；AI：59 个套件、443 项；MediaGen：8 个套件、50 项；Speech：15 个套件、51 项。合计 **257 个套件、1,748 项：1,747 通过、1 跳过、0 失败/错误**。App 本次实际执行，另外三个模块未再修改，Gradle 校验后为 UP-TO-DATE。唯一跳过项为缺少真实归档样本的既有 DeepSeekImporterTest。
+- 新增 7 项回归覆盖：排队发送只锚定真实用户消息、连续两次发送的跟随滚动、群组多成员/候选回复重生成定位、已失效消息不改锚点、长消息高度保留/切换重置，以及旧显示设置迁移和新滚动设置序列化。
+- 英文/简中/繁中各 **2,901 个唯一资源 key**，集合一致、无重复，App 与 Search 均仅三语；旧滚动字段源码引用为零。QuickStartCard 与 QuickStartComponents 保留。前批角色做梦三份源码和三份测试与保留快照逐字节一致。Spotless 与 `git diff HEAD --check` 通过。
+- 本次独立证据：`artifacts/3.3.4-work.1/upstream-merge-20261204-114451`，包含完整格式/验证日志、退出码、四模块指定 variant 的 JUnit XML、`test-summary.json` 与 `static-checks.json`；不混入历史其他 variant 结果。编译仍有已有 deprecated API/Gradle 文件监听提示，格式器有 ChatService 迭代提示，最终命令与检查均通过。
+- 角色冷启动修正的定向验证：`./gradlew :app:compileGithubDebugKotlin :app:testGithubDebugUnitTest --tests me.rerere.rikkahub.data.model.CharacterScopeTest --tests me.rerere.rikkahub.service.ConversationSessionTest --tests me.rerere.rikkahub.service.ConversationSessionManagerTest spotlessCheck --console=plain`，**BUILD SUCCESSFUL**，用时 23 秒，249 tasks（5 executed、244 up-to-date）；3 个套件共 **42 项，0 失败/错误/跳过**。覆盖角色 owner/开场白、新对话首次有内容才写入、仅打开后空闲回收不落库及会话初始化/并发行为。`RouteActivity.kt` 相对当前基线只有角色启动 `else` 这一处差异，未出现 `newChatConversation(...).insertConversation(...)`；完整日志见 `artifacts/3.3.4-work.1/role-startup-lazy-20261204-154321/verification.log`。
+
+冲突取舍和后续上游核对见 [`docs/upstream-3.3.4-merge-20261204.md`](docs/upstream-3.3.4-merge-20261204.md)，更新内容与旧签名升级警示已写入 `CHANGES.md`。本地 merge 冲突均已解决，仍处于未提交状态，原角色做梦 stash 保留。未构建 APK/AAB/ZIP，未提交、推送、打 tag 或发布。真机草稿重启恢复、分享附件、滚动/输入法、语音末段、后台压缩及电池优化行为仍待维护者验收，JVM 结果不代表设备实测。
+
+---
+
+# 2026-12-04：角色做梦提示词与记忆文件组织（源码增量）
+
+基线保持 `3.3.1-work.4 / 213`、DB34、身份图标及签名读取逻辑。只修改角色记忆整理提示词、检查点摘要输入、首次整理边界、对应 JVM 测试和说明。工作/群组/脉搏使用原提示词与整理流程；通用 `MEMORY_FORMAT_PROMPT` 原文保持。角色版使用 `[profile]`、`[style]`、`[preference]`、`[event]`、`[relation]`、`[world]` 前缀，并可将有依据的剧情、关系、世界观与用户偏好按主题写入记忆文件。
+
+角色整理输入在 `<recent_context>` 前附最新压缩检查点摘要；摘要通过 `ContextBudget.truncateText(summary, 1_500, 1_500)` 限长并计入完整后台预算。首次跟踪角色会话时，有检查点则从最新检查点时间开始；无检查点仍只回看最近 12 轮。`MAX_TURNS_PER_CONVERSATION = 12` 继续作为单批上限，积压按既有进度逻辑推进。保留既有预算裁剪顺序、预算超限失败锁和未提交进度不前移行为。
+
+## 本批验证
+
+- 最终命令：`./gradlew :app:testGithubDebugUnitTest :app:compileGithubDebugKotlin spotlessCheck --no-daemon --console=plain`，**BUILD SUCCESSFUL**，用时约 1 分 32 秒；249 tasks（6 executed、243 up-to-date）。
+- App GitHub Debug JVM：173 个测试套件，**1193 项：1192 通过、1 跳过、0 失败/错误**；跳过项为 `DeepSeekImporterTest`，因未提供该测试依赖的真实归档样本。角色提示词隔离/主题文件、检查点摘要位置与限长/预算、首次检查点起点、无检查点 12 轮回看、分批进度及预算拒绝覆盖均通过。
+- 三语资源各 **2896 个唯一 key**，无重复；无 `values-ar`。`git diff --check` 通过。
+- 第一轮验证暴露的是测试提取器把提示词中的 `<memory_format>` 文字引用误判为真实格式块起始；已仅修正测试提取位置，最终全量命令通过。
+- 未构建 APK/AAB/源码 ZIP，未运行设备测试，未连接真实模型或真实记忆数据；未提交、推送、打 tag 或发布。真实模型对摘要的利用、角色记忆文件的设备展示及后台实际整理结果仍待维护者验收。
+
+实施说明：`docs/character-dream-prompt-20261204.md`。本节为当前增量记录，历史交付记录不代表本批产物。
+
+---
+
 # 2026-12-02：3.3.1-work.4 问题修正（源码增量）
 
 基线保持 `3.3.1-work.4 / 213`、DB34、应用图标与签名读取逻辑。本批承接做梦预算、F024 2.5 期和工作区修正；只改源码、编译/JVM/静态检查与说明，不构建 APK/AAB、不生成 ZIP、不提交/推送/tag/发布、不操作设备或真实数据。维护者继续用个人桌面菜单构建。

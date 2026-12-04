@@ -76,9 +76,10 @@ class MemoryConsolidator(
 
     override suspend fun pendingOf(conversation: Conversation): PendingMemoryConversation? =
         withContext(Dispatchers.IO) {
-            val assistant = settingsStore.awaitLoaded().memoryConsolidationAssistants()
+            val settings = settingsStore.awaitLoaded()
+            val assistant = settings.memoryConsolidationAssistants()
                 .firstOrNull { it.id == conversation.assistantId } ?: return@withContext null
-            val pending = loadPendingTurns(conversation)
+            val pending = loadPendingTurns(conversation, characterMode = settings.findCharacter(assistant.id) != null)
             if (pending.turns.isEmpty()) {
                 null
             } else {
@@ -157,19 +158,33 @@ class MemoryConsolidator(
         val assistants = settings.memoryConsolidationAssistants().filter { it.memoryId == memoryId }
         if (assistants.isEmpty()) return null
         val assistantIds = assistants.map { it.id }.toSet()
+        val characterMode = assistants.any { settings.findCharacter(it.id) != null }
 
         val batches = conversationIds
             .mapNotNull { conversationRepo.getConversationById(it) }
             .filter { it.assistantId in assistantIds }
             .sortedByDescending { it.updateAt }
             .mapNotNull { conversation ->
-                val pending = loadPendingTurns(conversation)
-                if (pending.turns.isEmpty()) null else MemoryConsolidationBatch(conversation, pending)
+                val pending = loadPendingTurns(conversation, characterMode)
+                if (pending.turns.isEmpty()) {
+                    null
+                } else {
+                    MemoryConsolidationBatch(
+                        conversation = conversation,
+                        pending = pending,
+                        summary = if (characterMode) {
+                            conversation.dialogueMessages()
+                                .lastOrNull { it.isContextCheckpoint }?.toText().orEmpty()
+                        } else {
+                            ""
+                        },
+                    )
+                }
             }
             .take(MAX_CONVERSATIONS_PER_RUN)
         val files = memoryRepository.getFiles(memoryId)
         // Read-only context for deduplication; the organizer still has file-store tools only.
-        val rowMemories = if (assistants.any { settings.findCharacter(it.id) != null }) {
+        val rowMemories = if (characterMode) {
             emptyList()
         } else {
             memoryRepository.getRowMemories(memoryId)
@@ -191,7 +206,7 @@ class MemoryConsolidator(
         val tools = buildMemoryTools(memoryRepository, memoryId)
             .filter { fullReview || it.name != MemoryToolNames.DELETE } +
             createMemoryConversationTools(conversationRepo, assistantIds)
-        val plan = planMemoryConsolidation(model, tools, files, rowMemories, batches, fullReview)
+        val plan = planMemoryConsolidation(model, tools, files, rowMemories, batches, fullReview, characterMode)
         Logging.log(TAG, "consolidate $memoryId: ${plan.budget}; batches=${plan.batches.size}; limits=${plan.limits}")
         if (!plan.budget.fits) {
             Logging.log(TAG, "consolidate $memoryId: skipped; fixed context and minimum transcript exceed budget")
@@ -202,7 +217,7 @@ class MemoryConsolidator(
             .copy(maxTokens = plan.budget.reserve)
         val hooks = object : AgentHooks {
             override suspend fun prepareStep(messages: List<UIMessage>): StepRequest {
-                val requestMessages = memoryConsolidationMessages(messages, model, tools, fullReview)
+                val requestMessages = memoryConsolidationMessages(messages, model, tools, fullReview, characterMode)
                 val budget = ContextBudget.requireFits(model, requestMessages, tools)
                 Logging.log(TAG, "consolidate $memoryId step: $budget")
                 return StepRequest(messages = requestMessages, params = params)
@@ -249,12 +264,16 @@ class MemoryConsolidator(
         )
     }
 
-    private suspend fun loadPendingTurns(conversation: Conversation): PendingMemoryTurns {
+    private suspend fun loadPendingTurns(conversation: Conversation, characterMode: Boolean): PendingMemoryTurns {
         val messages = conversation.dialogueMessages()
         val includeAutonomousReplies = conversation.isPulseChat()
         val consolidatedAt = consolidationDao.getConsolidatedAt(conversation.id.toString())
             // 第一次见到这个对话：定下从哪里开始整理并记下来，这之后的轮次一轮都不会被跳过
-            ?: initialMemoryProgress(messages, includeAutonomousReplies = includeAutonomousReplies)
+            ?: initialMemoryProgress(
+                messages,
+                includeAutonomousReplies = includeAutonomousReplies,
+                characterMode = characterMode
+            )
                 .also { advance(conversation.id, it) }
         val pending = pendingMemoryTurns(
             messages = messages,
@@ -365,7 +384,8 @@ private fun memoryTurnsOf(messages: List<UIMessage>, includeAutonomousReplies: B
 private val MemoryTurn.hasUserText: Boolean get() = anchorMessage.toText().isNotBlank()
 
 /**
- * 第一次跟踪一个对话时的整理进度：只回看最近 [MAX_TURNS_PER_CONVERSATION] 轮。
+ * 第一次跟踪角色对话时从最近的压缩检查点开始；无检查点及非角色对话只回看最近
+ * [MAX_TURNS_PER_CONVERSATION] 轮。角色检查点之后的积压仍按单批上限推进。
  *
  * 助手后来才开启记忆，或者对话是导入的，都可能带着很长的历史，不该全部交给模型。
  * 首次跟踪和最近压缩检查点会略过更早的轮次；预算裁剪不推进未提交轮次的进度。
@@ -374,7 +394,13 @@ internal fun initialMemoryProgress(
     messages: List<UIMessage>,
     timeZone: TimeZone = TimeZone.currentSystemDefault(),
     includeAutonomousReplies: Boolean = false,
+    characterMode: Boolean = false,
 ): Long {
+    if (characterMode) {
+        messages.lastOrNull { it.isContextCheckpoint }?.let { checkpoint ->
+            return checkpoint.createdAt.toInstant(timeZone).toEpochMilliseconds() - 1
+        }
+    }
     val first = memoryTurnsOf(messages, includeAutonomousReplies).filter { it.hasUserText }
         .takeLast(MAX_TURNS_PER_CONVERSATION).firstOrNull()
         ?: return 0
