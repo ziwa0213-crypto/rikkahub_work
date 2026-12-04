@@ -1,29 +1,29 @@
 # 开发进度 / Development Status
 
-> 最后更新：**2026-11-23**
-> 当前发布：**`3.3.0-work.3`**（versionCode **209**，2026-11-21）。
-> 正在开发：角色板块（**实验性功能，默认关闭**）+ 一批通用修正；合并上游 3.3.1 后目标 `3.3.1-work.1` / **210**。
+> 最后更新：**2026-12-03**
+> 当前发布：**`3.3.1-work.3`**（versionCode **212**，2026-12-01）。
+> 正在开发：`3.3.1-work.4` / **213** —— 2.5 期自我强化 + 一批角色修正，构建与真机验收中。
 > 功能说明见 [README.md](./README.md)，版本变更见 GitHub Releases。本文件不把编译与 JVM 测试当成真机通过。
 
 ---
 
 ## 0. 一句话状态
 
-**`3.3.0-work.3`（209）已发布**：把设置、侧边栏与扩展页的入口按当前板块做了显隐收尾，同时补了仓库与开发文档。
+**`3.3.1-work.3`（212）已发布**：角色板块转正，接入酒馆角色卡、世界书、正则与宏；更换正式签名。
 
-- 版本号：`3.3.0-work.3` / versionCode **209**
+- 版本号：`3.3.1-work.3` / versionCode **212**
 - 数据库：**34**（只升不降）
 - 包名：`me.rerere.rikkahub.plus`
-- 正在开发：角色板块（实验性功能，默认关闭）、DeepSeek 思考模式与工具修复、记忆文件正文排版、DeepSeek 网页版实验开关
-- 下一版：合并上游 3.3.1 后发 `3.3.1-work.1` / **210**
+- 正在开发：`3.3.1-work.4` / **213** —— 2.5 期自我强化（`character_style_note`、提炼候选、回滚）、默认角色启动落点、详情页页签状态、角色记忆回归文件式、做梦上下文预算
+- 发版方式：小步发版，功能完成一批就发一版
 
-**发版方式变了**：从这一轮起，新功能默认藏在「设置 → 实验性功能」开关后面，所以改为**小步发版**，不再攒一个大版本。开关关掉就等于功能没上线，出问题时用户自己关一下即可。
+> ⚠️ `3.3.1-work.3` 更换了正式签名：从更早版本升级不能覆盖安装，需要备份 → 卸载 → 安装 → 恢复，工作区 rootfs 需重装。
 
 ---
 
-## 1. 这一版做了什么
+## 1. 此前版本（3.3.0 这一轮）
 
-> §1.1~§1.6 属于 `3.3.0-work.1` / `3.3.0-work.2`（上游 3.3.0 那一轮）；§1.7 属于 `3.3.0-work.3`。
+> §1.1~§1.6 属于 `3.3.0-work.1` / `3.3.0-work.2`；§1.7 属于 `3.3.0-work.3`。
 
 ### 1.1 合并上游 3.3.0 ｜ 已完成
 
@@ -111,27 +111,55 @@ DeepSeek 的 Chat Completions 支持在请求里声明服务端工具：
 
 ---
 
-## 2. 开发中：第四板块「角色」（实验性功能）
+## 2. 3.3.1 这一轮（210 ~ 213）
 
-应用默认是三个板块：**聊天**（打开实验开关后显示为**工作**）、**群组**、**脉搏**。第四个 **角色** 正在开发，并且**整体挂在一个默认关闭的实验开关后面**。
+### 2.1 合并上游 3.3.1 ｜ 已完成（210）
 
-| 开关状态 | 模式 | 世界书 |
-|---|---|---|
-| 关（默认） | 聊天 / 群组 / 脉搏 | 工作侧照旧保留并使用；**群组侧将无条件移除** |
-| 开 | 工作 / 角色 / 群组 / 脉搏 | 只在角色板块；工作与群组都不再显示、不再注入 |
+上游 3.3.1 的功能整体跟进，本 fork 的既有能力全部保留：F004 审批、F007 推理回传、F009 网页版边界、F012 群组、F013 浏览器、F015 脉搏、F017 工作区、F019 闹钟。
 
-要点：
+### 2.2 角色转正 ｜ 已完成（210）
 
-- **角色是独立实体**，不占用助手列表，也不复用助手的设置；助手列表里不会出现角色
-- 角色有自己的会话列表；已有助手的会话可以按用户勾选迁移过来，逐个选「复制」还是「移动」
-- 角色改用文件形式的记忆，另外可以只读引用工作侧的指定记忆
-- **兼容酒馆角色卡**：导入 PNG / JSON，字段映射、示例对话、世界书、正则、宏引擎
-- **世界书归属角色**；**群组侧的世界书无条件移除**（不管开关开不开都不再显示、不再注入），数据字段保留
-- **不改底层模式枚举名**：「工作」只是开关打开后的显示文案，因此没有数据迁移
-- 针对角色扮演里常见的「AI 味」——「我接住了」「我得先明说」这类在演助理不在演角色，以及网文腔的「低沉沙哑的嗓音」「深邃的眼眸」——从提示词、示例对话、深度注入、正则清洗几层一起压
-- **关闭开关时数据全部保留**：角色、角色会话、世界书、各处的世界书绑定都不删，只是不可见、不注入
+角色从实验性功能转为常驻板块：
 
-第一阶段（地基与迁移）已在实现中：角色实体、会话解析链、工作区归属、世界书归属与入口迁移、提示词模块化。
+- 首次启动选择「工作」或「角色」作为默认模式，所选板块排在模式条首位；之后可在设置里修改，当前页面不随之切换
+- 通知、分享等外部入口保留目标；老用户转移提示在默认选择之后出现
+- 角色列表仍可手动转移；旧实验字段保留，以兼容备份
+- 关闭实验开关时数据全部保留：角色、角色会话、世界书、各处绑定都不删
+
+### 2.3 酒馆核心 ｜ 已完成（210）
+
+- **世界书归角色**：工作、群组、脉搏不再显示或注入；已有绑定数据保留
+- 关键词 / 选择逻辑 / 递归 / 概率 / 分组 / 预算 / 粘性冷却 / 额外角色字段扫描 / outlet，按会话隔离，同一用户轮的工具往返不重复推进轮号
+- **宏引擎与 ST 正则**：宏变量支持全局与会话作用域，异步单消费者写回，轮末确认落盘；失败可见，不无限重试
+- **角色卡导入导出**：V2 / V3 PNG 或 JSON，内嵌世界书和正则；导出 JSON，有原始 PNG 头像时可导出 PNG 卡；超过 256 KiB 提示降级
+- **编辑界面**：角色卡四分区表单、开场白与预设消息、世界书五分区条目编辑器、角色 / 全局正则脚本管理
+- 英文 / 简中 / 繁中各新增 121 项资源
+
+### 2.4 角色设置与转移 ｜ 已完成（211）
+
+- 角色设置页参照助手设置页统一：胶囊搜索框、标签筛选、卡片（头像、名称、记忆文件数、最多两个标签）、长按拖拽排序
+- 顶栏「世界书」改为「转移助手」，移除正文里重复的模式切换与转移入口
+- 删除角色时一并删除该角色会话，失败保留角色并显示错误
+- 角色抽屉选择器与助手选择器一致：图标、名称、头像、底部弹层
+- 角色转移时，缺失或不可读的源附件不再导致整次失败；「只能复制」会说明具体原因
+
+### 2.5 角色记忆与签名 ｜ 已完成（212）
+
+- 角色记忆改为独立三页签：逐条记忆、文件记忆与做梦；逐条记忆纳入角色请求，转移助手时默认全选
+- 修复角色模式发送时 Android ICU 对 outlet 正则花括号的解析失败，发送与生成链路增加可见错误兜底
+- 首次启动自动将原角色转为同 ID 工作助手并清空角色列表；人格与既有映射配置保留，记忆及会话不搬不删
+- **更换正式签名密钥**：新包无法覆盖旧签名版本，必须先备份、核对，再卸载安装恢复；工作区 rootfs 需重新安装
+
+### 2.6 2.5 期自我强化与修正 ｜ 开发中（213）
+
+- **自我强化**（`docs/50`）：`character_style_note` 工具，角色察觉风格修正时主动写一条规则；「从这段对话提炼」产出候选，逐条采纳 / 编辑 / 拒绝；保留上一版 `rules` 快照，可一键回滚；`refineEveryTurns` 控制自动提炼间隔
+- **默认角色模式启动**：有有效角色时进入其会话，无选中时进入角色列表
+- **页签状态**：角色详情与脉搏设置改用 `rememberSaveable`，返回时保留当前页签
+- **角色记忆回归文件式**：角色页只保留「记忆 / 设置」两页签，早期逐条记忆自动并入 `/memory.md`
+- **做梦上下文预算**：按模型自身 `contextLength` 计算，去掉 32k 硬上限；带上压缩检查点下界，避免重复整理
+- 顺带：备份支持工作区（按归属类型与实体 ID）、脉搏工作区单例、角色创建保存按钮、角色详情设置回滚竞态、androidTest 源码集解阻
+
+---
 
 ---
 
@@ -141,41 +169,37 @@ DeepSeek 的 Chat Completions 支持在请求里声明服务端工具：
 
 | 项 | 状态 |
 |---|---|
-| 编译 / JVM 单测 | `3.3.0-work.3` 通过（Codex 本机执行） |
-| APK 构建 | 通过，ARM64 签名 Release |
-| 三语 key 一致性 | 通过，English / 简中 / 繁中各 2,616 条 |
-| 旧配置兼容 | 5 项专项通过（旧供应商解码、真实 DataStore 读写重开、云端凭据保留、失效引用清理、旧开关键忽略） |
-| 完整 Lint | 未通过，不计入通过项 |
-| 真机 / 真实接口 | `3.3.0-work.3` 覆盖安装与三板块界面显隐待实机确认；DeepSeek 服务端工具的真实调用与签名回传仍待验证 |
+| 编译 / JVM 单测 | 213：1182 项，1181 通过、1 跳过、0 失败（Codex 本机执行） |
+| APK 构建 | 212 已发布；213 待构建 |
+| 三语 key 一致性 | 通过，English / 简中 / 繁中各 **2,896** 条 |
+| 数据库 | **34**（只升不降） |
+| 完整 Lint | 既有问题未清理，不计入通过项 |
+| 真机 / 真实接口 | 212 已装机使用；213 的角色默认启动、页签状态、记忆迁移、做梦预算待真机确认 |
 
 ---
 
 ## 4. 下一步
 
-1. **角色板块第一阶段**：角色实体、会话解析链、工作区归属、世界书归属与入口迁移、提示词模块化 —— 全部藏在实验开关后面（默认关）
-2. **通用修正**：DeepSeek 思考模式 + 客户端工具的 400 修复；记忆文件正文按 Markdown 排版；DeepSeek 网页版改为实验性功能（默认隐藏，会话改用快速模型，登录数据保留）
-3. **合并上游 3.3.1**，之后发 `3.3.1-work.1` / 210
-4. 因为功能默认藏在开关后，后续按批次小步发版：每完成一批 +1 发一版
+1. **发布 `3.3.1-work.4` / 213**：构建 APK → 真机验收 → tag / Release
+2. **F024 第三期 · 实时感知**：陪伴感知与主动发起（`docs/49`，设计已定稿）
+3. **F024 第四期 · 打电话**：实时语音通话（`docs/47`）
+4. **F024 第五期 · 运行时与命理**
+5. **下一版的做梦修正**：记忆整理模型有值即直接使用（不要求勾选「工具」）；服务端报超长时自动减半重试；记忆库超出预算时改为清单 + `memory_read` 按需读取
 
 ---
 
 ## English Summary
 
-**`3.3.0-work.3` (versionCode 209, 2026-11-21) is the current release.**
-The database is **34** and cannot be rolled back.
-
-Since this round, new features ship behind an **experimental switch** (off by default), so releases are small and frequent instead of one big drop — turning the switch off is the rollback.
+**`3.3.1-work.3` (versionCode 212, 2026-12-01) is the current release.**
+The database is **34** and cannot be rolled back. This release changed the signing key, so upgrading from an earlier build requires a backup, an uninstall, a fresh install and a restore.
 
 **What this round delivered**
 
-- **Mode-aware entries (`3.3.0-work.3`)** — settings, drawer and extension pages now show only what belongs to the current mode; the group drawer points at members and group settings, and the image-generation entry was removed.
-- **Upstream 3.3.0 merged** — DeepSeek speech, DeepSeek history import, paragraph-split bubbles, shared-storage workspaces, Vertex Interactions, a safe mode that trims oversized settings, a connection-test dialog, and the upstream Phone Use changes. Every existing fork feature is preserved.
-- **DeepSeek server-side tools** — declare web search and URL reading on the request and the API runs them, returning results, sources and citations in the same turn. Tool calls and signatures are stored and replayed. Under the same switch, thinking mode searches while it reasons.
-- **Client metadata** — date, weekday, interface language and platform. DeepSeek gets it per user message with that message's own date; other protocols get it in the system prompt. New assistants and Pulse start with it on.
-- **Workspace file preview** — Markdown renders with a source toggle and relative images resolve against the document's directory. An early attempt to intercept HTML resources failed on device (`ERR_HTTP_RESPONSE_CODE_FAILURE`) and was rolled back: HTML / SVG keep the original web preview and no longer map sibling assets.
-- **Workspace uploads** — videos, archives and other binaries go to `FILES/uploads/<date>/` and reach the model as a path rather than Base64, with a 2 GiB per-file cap and progress above 200 MiB.
-- **Group compression** — now shares the global automatic-compression switch and threshold.
+- **Upstream 3.3.1 merged** — every existing fork feature is preserved.
+- **Characters promoted** — no longer experimental. First launch asks whether to start in Work or Characters; the choice can be changed in settings, and character data is kept either way.
+- **SillyTavern core** — lorebooks now belong to Characters (Work, Groups and Pulse no longer show or inject them); keywords, recursion, probability, groups, budget, sticky and cooldown, isolated per conversation; macro engine and ST regex; V2 / V3 PNG and JSON card import, JSON and PNG export; a four-section card editor, greeting and preset editors, lorebook and regex management.
+- **Character settings and transfer** — the character settings page mirrors the assistant page: search, tag filter, cards with avatar, name, memory-file count and up to two tags, drag-to-reorder; deleting a character also removes its conversations; the drawer picker matches the assistant picker.
+- **Character memory and signing (`3.3.1-work.3`)** — itemized and file memory with a dream tab; ICU regex fix for outlet braces; first launch converts legacy characters into same-ID work assistants; the release signing key was replaced.
+- **Self-reinforcement (in development, 213)** — a `character_style_note` tool, distilling style rules from a conversation with accept / edit / reject, and rollback to the previous snapshot; plus fixes for the default character start, tab state, file-based character memory and the dream context budget.
 
-**On-device AI models have been removed.** llama.cpp ran end to end: CPU produced tokens but only at single-digit tokens/s, and the Vulkan backend hit `ErrorDeviceLost` before the first token on affected devices; small quantized models also fell well short of cloud quality. `3.3.0-work.2` removes the local provider, the inference module, both backends and all related UI. Existing settings are read through a compatibility filter so other providers and API keys survive; downloaded GGUF files are left on disk but are no longer loaded.
-
-**In development:** the fourth mode, **Characters**, behind an experimental switch that is off by default. With it off the app is exactly the three-mode build (Chat / Groups / Pulse); with it on there are four modes (Work / Characters / Groups / Pulse). Lorebooks move to Characters, and the group side loses them entirely. Closing the switch hides everything and keeps all data. Alongside it: the DeepSeek thinking-mode tool fix, Markdown formatting for memory files, and the DeepSeek web provider moving behind its own experimental switch (hidden by default, sessions fall back to the fast model, credentials kept). Next release after merging upstream 3.3.1: `3.3.1-work.1` / 210.
+**Next:** release `3.3.1-work.4` / 213; then phase 3 real-time awareness, phase 4 phone calls, phase 5 runtime and divination. A later dream fix will use a configured memory model without requiring the tool ability, retry with halved batches when the endpoint reports an overflow, and fall back to a file listing plus `memory_read` when the memory store exceeds the budget.
