@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.character
 
+import android.util.Log
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -59,6 +61,7 @@ import me.rerere.rikkahub.utils.navigateToChatPage
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.service.character.PresenceRuntimeStore
 import kotlinx.coroutines.flow.first
 import org.koin.compose.koinInject
 import me.rerere.ui.components.RikkaConfirmDialog
@@ -94,6 +97,7 @@ internal fun CharacterPage() {
                 clearSessions = { chatService.deleteConversationsOfAssistant(it) },
                 deletePersisted = { repo.deleteConversationsOfOwner(it) },
                 onComplete = {
+                    pending.forEach { PresenceRuntimeStore.clear(context, it) }
                     store.update { it.copy(deletedCharacterIds = it.deletedCharacterIds - pending) }
                 },
             )
@@ -344,6 +348,13 @@ internal fun CharacterPage() {
                                         characters = current.characters.filterNot { it.id == target.id },
                                         characterId = current.characterId?.takeUnless { it == target.id },
                                     )
+                                }
+                                try {
+                                    PresenceRuntimeStore.clear(context, target.id)
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Exception) {
+                                    Log.w("CharacterPresence", "Failed to clear deleted character runtime", error)
                                 }
                             },
                         )

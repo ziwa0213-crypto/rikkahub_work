@@ -4,9 +4,11 @@ import com.google.firebase.Firebase
 import com.google.firebase.analytics.analytics
 import com.google.firebase.crashlytics.crashlytics
 import kotlinx.serialization.json.Json
+import me.rerere.ai.provider.ProviderManager
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.browser.BrowserController
 import me.rerere.rikkahub.data.ai.ChatRequestFactory
+import me.rerere.rikkahub.data.ai.UsageRecorder
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.event.AppEventBus
@@ -16,6 +18,8 @@ import me.rerere.rikkahub.service.ChatFloatingTracker
 import me.rerere.rikkahub.service.ChatNotificationManager
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.MediaCreationService
+import me.rerere.rikkahub.service.character.CharacterPresenceRuntime
+import me.rerere.rikkahub.service.character.PresenceVision
 import me.rerere.rikkahub.ui.floating.ChatFloatingWindows
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalSessionManager
 import me.rerere.rikkahub.utils.EmojiData
@@ -30,6 +34,10 @@ import org.koin.dsl.module
 val appModule = module {
     single(createdAtStart = true) {
         me.rerere.rikkahub.service.pulse.PulseRuntime(get(), get(), get(), get(), get(), lazy { get<ChatService>() })
+    }
+    single { PresenceVision(get(), get<ProviderManager>(), get<UsageRecorder>()) }
+    single(createdAtStart = true) {
+        CharacterPresenceRuntime(get(), get(), get(), get(), lazy { get<ChatService>() }, get())
     }
     single<Json> { JsonInstant }
 

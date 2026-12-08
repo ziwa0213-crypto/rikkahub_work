@@ -17,6 +17,7 @@ import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantMode
+import me.rerere.rikkahub.data.model.findCharacter
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
@@ -44,6 +45,9 @@ internal fun shouldOfferPhoneUse(allowedByMode: Boolean, model: Model, providers
 
 internal fun shouldOfferCharacterStyleNote(mode: AssistantMode, assistantId: Uuid, settings: Settings): Boolean =
     mode == AssistantMode.ROLE && settings.characters.any { it.id == assistantId }
+
+internal fun shouldOfferPresenceTool(mode: AssistantMode, assistantId: Uuid, settings: Settings): Boolean =
+    mode == AssistantMode.ROLE && settings.findCharacter(assistantId)?.presence?.enabled == true
 
 class InvalidMcpServerNamesException(val names: List<String>) :
     IllegalStateException("Invalid MCP server names: ${names.joinToString(", ")}")
@@ -86,6 +90,9 @@ class ChatToolFactory(
         val tools = buildList {
             if (shouldOfferCharacterStyleNote(mode, assistant.id, settings)) {
                 add(me.rerere.rikkahub.data.ai.tools.local.buildCharacterStyleNoteTool(assistant.id, settingsStore))
+            }
+            if (shouldOfferPresenceTool(mode, assistant.id, settings)) {
+                add(me.rerere.rikkahub.data.ai.tools.local.buildPresenceNowTool(assistant.id, context, settingsStore))
             }
             if (assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID) {
                 if (settings.pulse.enableSelfPromptEdit) {

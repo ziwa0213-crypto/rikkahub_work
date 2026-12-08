@@ -42,6 +42,7 @@ private val TIERS: Map<String, (JsonElement) -> ToolTier> = mapOf(
     "calendar_create" to { _ -> ToolTier.L2_CREATE },
     "set_alarm" to { _ -> ToolTier.L2_CREATE },
     "character_style_note" to { _ -> ToolTier.L2_CREATE },
+    "presence_now" to { _ -> ToolTier.L0_READ },
     "calendar_delete" to { _ -> ToolTier.L3_REWRITE },
     "eval_javascript" to { _ -> ToolTier.L3_REWRITE },
     "workspace_read_file" to { _ -> ToolTier.L1_SELF },

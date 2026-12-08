@@ -49,6 +49,9 @@ class ChatNotificationManager(
     private fun isPulse(conversationId: Uuid): Boolean =
         lazyChatService.value.getConversationFlow(conversationId).value.isPulseChat()
 
+    private fun isTemporaryCharacterTurn(conversationId: Uuid): Boolean =
+        lazyChatService.value.isTemporaryCharacterTurn(conversationId)
+
     init {
         // ProcessLifecycleOwner 要求在主线程注册观察者
         appScope.launch {
@@ -74,7 +77,7 @@ class ChatNotificationManager(
     }
 
     private fun handleGenerationUpdate(event: AppEvent.ChatGenerationUpdate) {
-        if (isPulse(event.conversationId)) return
+        if (isPulse(event.conversationId) || isTemporaryCharacterTurn(event.conversationId)) return
         if (isForeground.value) return
         val displaySetting = settingsStore.settingsFlow.value.displaySetting
         if (!displaySetting.enableNotificationOnMessageGeneration) return
@@ -85,13 +88,16 @@ class ChatNotificationManager(
         if (lastSentAt != null && now - lastSentAt < LIVE_UPDATE_NOTIFICATION_THROTTLE_MS) return
         liveUpdateLastSentAt[event.conversationId] = now
 
-        val message = if (event.conversationId == settingsStore.settingsFlow.value.pulse.conversationId)
-            UIMessage.assistant(context.getString(R.string.pulse_sensing_turn_summary)) else event.lastMessage
+        val message = if (event.conversationId == settingsStore.settingsFlow.value.pulse.conversationId) {
+            UIMessage.assistant(context.getString(R.string.pulse_sensing_turn_summary))
+        } else {
+            event.lastMessage
+        }
         sendLiveUpdateNotification(event.conversationId, message, event.senderName)
     }
 
     private fun handleGenerationEnded(event: AppEvent.ChatGenerationEnded) {
-        if (isPulse(event.conversationId)) return
+        if (isPulse(event.conversationId) || isTemporaryCharacterTurn(event.conversationId)) return
         cancelLiveUpdateNotification(event.conversationId)
         when (event.outcome) {
             GenerationOutcome.CANCELLED -> Unit
@@ -100,9 +106,15 @@ class ChatNotificationManager(
                 val contentPreview = event.contentPreview?.takeIf { it.isNotBlank() } ?: return
                 if (isForeground.value) return
                 if (!settingsStore.settingsFlow.value.displaySetting.enableNotificationOnMessageGeneration) return
-                sendGenerationDoneNotification(event.conversationId, event.senderName,
-                    if (event.conversationId == settingsStore.settingsFlow.value.pulse.conversationId)
-                        context.getString(R.string.pulse_sensing_turn_summary) else contentPreview)
+                sendGenerationDoneNotification(
+                    event.conversationId,
+                    event.senderName,
+                    if (event.conversationId == settingsStore.settingsFlow.value.pulse.conversationId) {
+                        context.getString(R.string.pulse_sensing_turn_summary)
+                    } else {
+                        contentPreview
+                    }
+                )
             }
         }
     }
@@ -113,10 +125,12 @@ class ChatNotificationManager(
             notificationId = GENERATION_FAILURE_NOTIFICATION_ID,
         ) {
             title = context.getString(R.string.notification_generation_failed_title)
-            content = if (event.conversationId == settingsStore.settingsFlow.value.pulse.conversationId)
+            content = if (event.conversationId == settingsStore.settingsFlow.value.pulse.conversationId) {
                 context.getString(R.string.pulse_sensing_failure)
-            else event.failureMessage?.takeIf { it.isNotBlank() }?.take(160)
-                ?: context.getString(R.string.notification_generation_failed_message)
+            } else {
+                event.failureMessage?.takeIf { it.isNotBlank() }?.take(160)
+                    ?: context.getString(R.string.notification_generation_failed_message)
+            }
             subText = event.senderName
             autoCancel = true
             useDefaults = true

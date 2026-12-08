@@ -1,3 +1,16 @@
+# 2026-12-08：F024 第三期角色实时感知（源码增量）
+
+## 当前工作：F024 第三期角色实时感知（2026-12-08，承接主任务与补充/并发定稿 v8）
+
+- 只改源码、JVM 测试、格式/静态检查和根说明；保留 3.3.4-work.1 / 214、DB34、身份图标、签名、依赖、个人构建菜单以及工作/群组/脉搏的原生成行为。不 assemble APK/AAB、不生成 ZIP、不 commit/push/tag/发布、不操作设备或真实数据。桌面构建菜单仍由维护者自行使用。
+- `Character.presence` 默认关闭；感知信息按通知白名单/媒体/前台包名/可选白名单截图读取，通知只在限时内存队列，图片不落盘。敏感应用门禁覆盖工具与主动入口；`presence_now` 仅在开启的 ROLE 注册并为 L0 只读。
+- 所有主动入口统一配额 claim；`used + 1` 与冷却起点在生成前原子同步落盘。失败 claim 仅同 day 回滚 used、冷却保留；取消传播。禁止 `reserved`、attempt 持久化和重启对账。消息写入与按会话/节点/消息 ID 查库确认持有同一会话写锁：Committed 保留配额、NotCommitted 先清内存再回滚、Unknown 保留配额且不通知；flush 后处理失败不推翻已提交事实。持久化在 NonCancellable 内完成且不切 dispatcher。
+- 4102 slot / 4103 夜间 / 4104 跨日闹钟分离；Boot/Alarm receiver 只 enqueue Worker。调度覆盖 day+排期配置指纹、当天改配置重排、时区强制重排、并发 slot 核验、各角色不同夜间阈值、无剩余 slot 清理派发链。脉搏监听只增加角色专用分支，PulseRuntime / PulseScheduler / PulseNotificationInbox 保持原样。
+- 角色设置页、角色详情入口、Debug 手动触发和角色删除缓存清理已接入；角色编辑沿用差量合并，避免覆盖 presence 字段。三语言资源各新增 39 key：总数各 2,940 个唯一 key、集合一致、占位符一致；任务书“约 40”按实际使用 key 实施，不人为添加未用资源凑数。
+- 验收范围按 GitHub 发布渠道限定，Play Debug 不纳入验收：`./gradlew :app:compileGithubDebugKotlin :app:testGithubDebugUnitTest spotlessCheck --rerun-tasks --no-daemon --console=plain` **BUILD SUCCESSFUL**，7 分 46 秒，245 个任务全部执行；App GitHub Debug JVM 测试 178 套件 / 1,231 项（1,230 通过、1 跳过、0 失败/错误），包含本批 27 项回归。SpotlessCheck 和 GitHub Debug Kotlin 编译通过。具体日志：`artifacts/f024-phase3-20261208-125443/github-only-rerun.log`。有 `UsageEvents.MOVE_TO_FOREGROUND` 弃用及仓库既有 Kotlin 警告；未运行 Lint、assemble、APK/AAB/ZIP。
+- 三语 XML 检查：`values`、`values-zh`、`values-zh-rTW` 各 2,940 个 string、零重名、key 集合与占位符一致，相对基线各 +39。Manifest 三个角色 receiver 均 `exported=false`；依赖文件零 diff；版本仍为基线 `3.3.4-work.1 / 214`，DB 仍 34。受保护的 PulseRuntime / PulseScheduler / PulseNotificationInbox SHA256 与基线一致，Git index tree 未改，`git diff --check` 通过。
+- 当前未提交/未推送/无新 commit hash。最终日志与可回滚 patch 见 `artifacts/f024-phase3-20261208-125443/`；详细文件清单、回归点与待设备验收见 `docs/f024-phase3-presence-20261208.md`。真机闹钟/厂商后台限制、权限、UsageStats 延迟、通知/媒体、OCR 外发、跨午夜恢复与真实供应商取消/落库边界仍须维护者验收；JVM 结果不代表设备验收。
+
 # 2026-12-04：合并上游 3.3.4（3.3.4-work.1 / 214）
 
 在 3.3.1-work.4 / 213（DB34）基础上合并固定上游 tag `3.3.4` / `4a05c4087a7a1149b8eb46d74443fac5db606b58`，目标版本 `3.3.4-work.1 / 214`。保留角色、群组、脉搏、角色做梦提示词、后台预算、QuickStartCard/needsSetup；DB34、应用身份图标、签名读取、现有依赖和个人构建菜单保持。

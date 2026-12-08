@@ -1,3 +1,10 @@
+## [F024 第三期：角色实时感知与主动发起] 2026-12-08（源码增量）
+
+- 新增 `PresenceConfig`、角色感知工具/设置页和 `service/character` 运行时：通知内存队列、媒体/前台应用读取、敏感应用门禁、可选 OCR 截屏、随机排期、夜间状态、通知与事件触发。
+- 配额并发按维护者定稿 v8：持久 claim 在生成前计 used 与冷却，所有主动入口共用；失败只同日回滚。`ConversationSession` 写锁内 flush 并精确读库，三态提交结果保证后处理异常、取消、确认未提交和查库未知各自保守处理。不引入 `reserved`、attempt 持久表、DB schema 或依赖。
+- 新增 `CharacterPresenceCoreTest`、`PresenceSchedulingTest`、`PresencePersistenceTest` 共 27 项；按仅发布 GitHub 的范围，仅验证 GitHub Debug：178 套件 / 1,231 项（1,230 通过、1 跳过、0 失败/错误），编译、JVM 测试与 SpotlessCheck 通过；Play Debug 不纳入验收。总验证、三语/Manifest/受保护文件证据与设备待验见 `DELIVERY.md` 和 `docs/f024-phase3-presence-20261208.md`。
+- 变更文件当前行数清单见实施文档。未提交，无 commit hash。回滚前先备份工作树；仅在这些路径仍只有本批改动时：`git apply -R artifacts/f024-phase3-20261208-125443/f024-phase3-tracked-changes.patch`，再删除实施文档列出的本批新增 Kotlin/测试文件及 `docs/f024-phase3-presence-20261208.md`。不要使用 `git reset --hard`，若这些文件后来叠加其他改动，应按 diff hunk 选择性回滚。
+
 # RikkaHub 二次开发功能台账
 
 ## [角色做梦提示词与记忆文件组织] 2026-12-04（源码增量）

@@ -15,6 +15,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.rerere.ai.ui.finishReasoning
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.MessageNode
+import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.model.isAwaitingToolApproval
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
@@ -114,18 +116,70 @@ class ConversationSession(
      */
     suspend fun flush(): Conversation {
         if (!isInitialized) return state.value
-        return writeMutex.withLock {
-            val latest = state.value
-            if (latest === lastWritten) return@withLock latest
-            // 还没内容的新会话不落库，也不能提前固定配置：会话开始前聊天页的修改要写回助手
-            if (!existsInDatabase && latest.title.isBlank() && latest.messageNodes.isEmpty()) {
-                return@withLock latest
-            }
-            val current = update(store.prepareWrite())
-            store.write(previous = lastWritten.takeIf { existsInDatabase }, current = current)
-            lastWritten = current
+        return writeMutex.withLock { flushLocked() }
+    }
+
+    /** Caller holds writeMutex. DB writes and a matching message lookup share the same lock. */
+    private suspend fun flushLocked(): Conversation {
+        val latest = state.value
+        if (latest === lastWritten) return latest
+        if (!existsInDatabase && latest.title.isBlank() && latest.messageNodes.isEmpty()) return latest
+        val current = update(store.prepareWrite())
+        store.write(previous = lastWritten.takeIf { existsInDatabase }, current = current)
+        lastWritten = current
+        existsInDatabase = true
+        return current
+    }
+
+    internal enum class PresenceCommitState { COMMITTED, NOT_COMMITTED, UNKNOWN }
+
+    /** Keep the generated node's identity, then verify the precise row after any flush failure. */
+    internal suspend fun persistPresenceMessage(
+        response: UIMessage,
+        expectedIncarnation: Int,
+        existsInDb: suspend (Uuid, Uuid, Uuid) -> Boolean,
+    ): PresenceCommitState = writeMutex.withLock {
+        if (!isInitialized || incarnation != expectedIncarnation) return@withLock PresenceCommitState.NOT_COMMITTED
+        var nodeId = Uuid.random()
+        update { latest ->
+            val existing = latest.messageNodes.firstOrNull { node -> node.messages.any { it.id == response.id } }
+            if (existing != null) { nodeId = existing.id; latest }
+            else latest.copy(
+                messageNodes = latest.messageNodes + MessageNode(id = nodeId, messages = listOf(response)),
+                updateAt = Instant.now(),
+            )
+        }
+        try {
+            flushLocked()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // The message transaction may already have committed; check the row below.
+        }
+        val inDb = try {
+            existsInDb(id, nodeId, response.id)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return@withLock PresenceCommitState.UNKNOWN
+        }
+        if (inDb) {
             existsInDatabase = true
-            current
+            PresenceCommitState.COMMITTED
+        } else {
+            update { latest ->
+                latest.copy(messageNodes = latest.messageNodes.mapNotNull { node ->
+                    if (node.id != nodeId) return@mapNotNull node
+                    val selectedId = node.messages.getOrNull(node.selectIndex)?.id
+                    val remaining = node.messages.filterNot { it.id == response.id }
+                    if (remaining.isEmpty()) null else node.copy(
+                        messages = remaining,
+                        selectIndex = remaining.indexOfFirst { it.id == selectedId }
+                            .takeIf { it >= 0 } ?: node.selectIndex.coerceAtMost(remaining.lastIndex),
+                    )
+                })
+            }
+            PresenceCommitState.NOT_COMMITTED
         }
     }
 
@@ -244,12 +298,13 @@ class ConversationSession(
      * 压缩也占任务槽，所以压缩期间同样不会开始。
      */
     val canStartNextTurn: Boolean
-        get() = _generationJob.value == null && !state.value.isAwaitingToolApproval
+        get() = _generationJob.value == null && !isTemporaryCharacterTurn && !state.value.isAwaitingToolApproval
 
     // 自动压缩已经为哪条回复试过；压缩失败后不再为同一条回复反复重试
     @Volatile
     var autoCompressedReplyId: Uuid? = null
     @Volatile var isTemporaryPulseTurn: Boolean = false
+    @Volatile var isTemporaryCharacterTurn: Boolean = false
 
     val isInUse: Boolean
         get() = refCount.get() > 0 || _generationJob.value != null ||

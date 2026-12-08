@@ -160,6 +160,15 @@
         <action android:name="android.intent.action.TIMEZONE_CHANGED" />
       </intent-filter>
     </receiver>
+    <receiver android:name=".service.character.CharacterPresenceAlarmReceiver" android:exported="false" />
+    <receiver android:name=".service.character.CharacterPresenceNightReceiver" android:exported="false" />
+    <receiver android:name=".service.character.CharacterPresenceBootReceiver" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+      </intent-filter>
+    </receiver>
     <service
       android:name=".service.ChatGenerationForegroundService"
       android:exported="false"

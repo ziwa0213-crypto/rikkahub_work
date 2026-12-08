@@ -6,6 +6,7 @@ import me.rerere.rikkahub.data.model.Conversation
 class FakeConversationStore(var persisted: Conversation? = null) : ConversationStore {
     val writes = mutableListOf<Pair<Conversation?, Conversation>>()
     var beforeWrite: suspend () -> Unit = {}
+    var afterWrite: suspend (Conversation) -> Unit = {}
 
     override suspend fun prepareWrite(): (Conversation) -> Conversation = { it }
 
@@ -13,5 +14,6 @@ class FakeConversationStore(var persisted: Conversation? = null) : ConversationS
         beforeWrite()
         writes.add(previous to current)
         persisted = current
+        afterWrite(current)
     }
 }

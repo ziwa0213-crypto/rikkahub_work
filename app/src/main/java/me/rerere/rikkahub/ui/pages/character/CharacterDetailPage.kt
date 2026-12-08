@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.pages.character
 
+import android.util.Log
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +22,7 @@ import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.*
 import me.rerere.rikkahub.data.repository.*
 import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.service.character.PresenceRuntimeStore
 import me.rerere.rikkahub.ui.components.ai.McpPicker
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
@@ -143,6 +146,12 @@ internal fun CharacterDetailPage(id: String) {
                                 supportingContent = { Text(stringResource(R.string.character_memory_page_desc)) },
                                 headlineContent = { Text(stringResource(R.string.character_memory_title)) },
                             )
+                            item(
+                                onClick = { nav.navigate(Screen.CharacterPresence(id)) },
+                                leadingContent = { CardGroupIcon(HugeIcons.Brain02) },
+                                supportingContent = { Text(stringResource(R.string.character_presence_desc)) },
+                                headlineContent = { Text(stringResource(R.string.character_presence_title)) },
+                            )
                         }
                     }
                 }
@@ -164,6 +173,13 @@ internal fun CharacterDetailPage(id: String) {
                                 deletedCharacterIds = it.deletedCharacterIds + owner, characterId = it.characterId?.takeUnless { it == owner }) }
                         },
                     )
+                    try {
+                        PresenceRuntimeStore.clear(context, owner)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w("CharacterPresence", "Failed to clear deleted character runtime", error)
+                    }
                     nav.popBackStack()
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { error = e.localizedMessage ?: e.javaClass.simpleName }

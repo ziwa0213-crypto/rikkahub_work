@@ -29,6 +29,9 @@ interface MessageNodeDAO {
         offset: Int
     ): List<MessageNodeEntity>
 
+    @Query("SELECT * FROM message_node WHERE conversation_id = :conversationId AND id = :nodeId LIMIT 1")
+    suspend fun getPresenceNode(conversationId: String, nodeId: String): MessageNodeEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(nodes: List<MessageNodeEntity>)
 
@@ -47,6 +50,7 @@ interface MessageNodeDAO {
     // 消息节点数（重新生成的分支不另算）
     @Query("SELECT COUNT(*) FROM message_node")
     suspend fun countAll(): Int
+
     @RawQuery
     suspend fun getTokenStatsRaw(query: SupportSQLiteQuery): MessageTokenStats
 
@@ -77,13 +81,21 @@ private val TOKEN_STATS_SQL = SimpleSQLiteQuery(
 )
 
 suspend fun MessageNodeDAO.getTokenStats(excludedAssistantId: String? = null): MessageTokenStats =
-    getTokenStatsRaw(if (excludedAssistantId == null) TOKEN_STATS_SQL else SimpleSQLiteQuery(
-        TOKEN_STATS_SQL.sql + " WHERE NOT EXISTS (SELECT 1 FROM conversationentity c " +
-            "WHERE c.id = mn.conversation_id AND c.assistant_id = ?)", arrayOf(excludedAssistantId)
-    ))
+    getTokenStatsRaw(if (excludedAssistantId == null) {
+        TOKEN_STATS_SQL
+    } else {
+        SimpleSQLiteQuery(
+            TOKEN_STATS_SQL.sql + " WHERE NOT EXISTS (SELECT 1 FROM conversationentity c " +
+                "WHERE c.id = mn.conversation_id AND c.assistant_id = ?)",
+            arrayOf(excludedAssistantId)
+        )
+    })
 
 // 按用户消息的 createdAt 字段（LocalDateTime ISO 字符串前10位即日期）统计每日消息数
-suspend fun MessageNodeDAO.getMessageCountPerDay(startDate: String, excludedAssistantId: String? = null): List<MessageDayCount> =
+suspend fun MessageNodeDAO.getMessageCountPerDay(
+    startDate: String,
+    excludedAssistantId: String? = null
+): List<MessageDayCount> =
     getMessageCountPerDayRaw(
         SimpleSQLiteQuery(
             "SELECT substr(json_extract(j.value, '$.createdAt'), 1, 10) AS day, " +
@@ -91,8 +103,11 @@ suspend fun MessageNodeDAO.getMessageCountPerDay(startDate: String, excludedAssi
                 "FROM message_node mn, json_each($VALID_MESSAGES_JSON) j " +
                 "WHERE json_extract(j.value, '$.role') = 'user' " +
                 "AND json_extract(j.value, '$.createdAt') >= ? " +
-                (if (excludedAssistantId == null) "" else
-                    "AND NOT EXISTS (SELECT 1 FROM conversationentity c WHERE c.id = mn.conversation_id AND c.assistant_id = ?) ") +
+                (if (excludedAssistantId == null) {
+                    ""
+                } else {
+                    "AND NOT EXISTS (SELECT 1 FROM conversationentity c WHERE c.id = mn.conversation_id AND c.assistant_id = ?) "
+                }) +
                 "GROUP BY day",
             if (excludedAssistantId == null) arrayOf(startDate) else arrayOf(startDate, excludedAssistantId)
         )

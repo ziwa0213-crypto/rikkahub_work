@@ -23,6 +23,8 @@ import me.rerere.rikkahub.data.model.stripSelfSpeakerPrefix
 import me.rerere.rikkahub.data.model.toAssistant
 import me.rerere.rikkahub.data.model.withGroupSender
 import me.rerere.rikkahub.service.pulse.isAwaitingPulseReply
+import me.rerere.rikkahub.service.character.*
+import me.rerere.rikkahub.data.model.findCharacter
 import me.rerere.rikkahub.service.pulse.persistPulseResponse
 import java.util.concurrent.ConcurrentHashMap
 import android.util.Log
@@ -36,7 +38,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.completeWith
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -367,10 +368,11 @@ class ChatService(
     private fun onSessionGenerationFinished(session: ConversationSession, cause: Throwable?) {
         // 取消只来自停止（已自行暂停）或删除，这里再暂停会盖掉停止后用户发送时恢复的队列
         if (cause != null && cause !is CancellationException) session.inbox.pause()
+        if (session.isTemporaryCharacterTurn) return
         if (session.state.value.isAwaitingToolApproval) {
             session.inbox.failReplyWaiters(context.getString(R.string.chat_page_voice_tool_approval))
         }
-        val canCompress = !session.isTemporaryPulseTurn
+        val canCompress = !session.isTemporaryPulseTurn && !session.isTemporaryCharacterTurn
         appScope.launch {
             // 先压缩再处理收件箱：压缩任务结束时会再回到这里
             if (cause == null && canCompress && launchAutoCompressIfNeeded(session) != null) return@launch
@@ -397,6 +399,9 @@ class ChatService(
 
     fun getGenerationJobStateFlow(conversationId: Uuid): Flow<Job?> =
         sessionManager.getGenerationJobStateFlow(conversationId)
+
+    fun isTemporaryCharacterTurn(conversationId: Uuid): Boolean =
+        sessionManager.get(conversationId)?.isTemporaryCharacterTurn == true
 
     fun getProcessingStatusFlow(conversationId: Uuid): StateFlow<String?> =
         sessionManager.getProcessingStatusFlow(conversationId)
@@ -549,6 +554,110 @@ class ChatService(
             // Automatic Pulse replies are committed after the generation job finishes.
             // Inspect the accepted reply using the same upstream compression path.
             launchAutoCompressIfNeeded(session)
+        }
+    }
+
+    /** Temporary ROLE request: only an accepted assistant response reaches the transcript. */
+    suspend fun runCharacterPresenceTurn(
+        conversationId: Uuid,
+        characterId: Uuid,
+        instruction: String,
+    ): SpeakResult = sessionManager.withSession(conversationId) { session ->
+        val settings = settingsStore.awaitLoaded()
+        val character = settings.findCharacter(characterId) ?: return@withSession SpeakResult.NotCommitted
+        if (!character.presence.enabled) return@withSession SpeakResult.NotCommitted
+        session.initialize(load = { loadConversation(conversationId) }, create = {
+            Conversation.ofId(conversationId, characterId, newConversation = true)
+                .updateCurrentMessages(character.toAssistant(settings).presetMessages)
+        })
+        check(session.state.value.assistantId == characterId && session.state.value.isCharacterChat(settings))
+        val result = CompletableDeferred<CharacterPresenceTurnResult?>()
+        val incarnation = session.incarnation
+        val job = launchGenerationJob(conversationId) {
+            try {
+                val conversation = session.state.value
+                if (conversation.isAwaitingToolApproval) {
+                    result.complete(null)
+                    return@launchGenerationJob
+                }
+                val currentSettings = settingsStore.awaitLoaded()
+                val turn = requestFactory.createContext(currentSettings, conversation, mode = AssistantMode.ROLE)
+                val input = conversation.currentMessages + UIMessage.user(instruction).copy(isSynthetic = true)
+                val (request, hooks) = requestFactory.createAgent(turn, input, session.processingStatus)
+                var response: UIMessage? = null
+                var reason: AgentFinishReason? = null
+                runAgent(request, hooks).flowOn(Dispatchers.IO).collect { event ->
+                    when (event) {
+                        is AgentEvent.MessageUpdated -> response = event.message
+                        is AgentEvent.Retrying -> session.processingStatus.value = retryStatus(event.attempt)
+                        is AgentEvent.Finished -> { reason = event.reason; response = event.message }
+                    }
+                }
+                check(reason == AgentFinishReason.Completed || reason is AgentFinishReason.AwaitingApproval)
+                val message = checkNotNull(response)
+                if (turn.providerSetting is ProviderSetting.DeepSeekWeb) {
+                    DeepSeekWebOutputGuard.sanitize(listOf(message), turn.providerSetting.unlock)?.let { checked ->
+                        val match = checked.matches.firstOrNull { it.blocked } ?: checked.matches.first()
+                        throw DeepSeekWebPseudoToolException(match.toolName, match.blocked)
+                    }
+                }
+                result.complete(CharacterPresenceTurnResult(conversationId, incarnation, message))
+            } catch (error: CancellationException) {
+                result.cancel(error)
+                throw error
+            } catch (error: Exception) {
+                result.completeExceptionally(error)
+            } finally {
+                withContext(NonCancellable) { requestFactory.flushCharacterVariables(conversationId) }
+                session.processingStatus.value = null
+            }
+        }
+        job.invokeOnCompletion { cause -> if (!result.isCompleted) result.completeExceptionally(cause ?: IllegalStateException("Presence stopped")) }
+        synchronized(session) {
+            if (session.getJob()?.isCompleted == false) {
+                job.cancel()
+                return@withSession SpeakResult.NotCommitted
+            }
+            session.isTemporaryCharacterTurn = true
+            session.setJob(job, cancelPrevious = false)
+        }
+        try {
+            val generated = try {
+                result.await().also { job.join() }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                return@withSession SpeakResult.NotCommitted
+            } ?: return@withSession SpeakResult.NotCommitted
+            if (generated.silent) return@withSession SpeakResult.Committed(null)
+            currentCoroutineContext().ensureActive()
+            when (persistCharacterPresenceTurn(session, generated)) {
+                is PresenceCommit.Committed -> SpeakResult.Committed(generated.response)
+                PresenceCommit.NotCommitted -> SpeakResult.NotCommitted
+                PresenceCommit.Unknown -> SpeakResult.Unknown
+            }
+        } finally {
+            if (!job.isCompleted) job.cancel()
+            withContext(NonCancellable) { job.join() }
+            session.isTemporaryCharacterTurn = false
+            // Once committed, inbox/notification failures cannot turn success into a quota rollback.
+            appScope.launch {
+                try { dispatchInbox(session.id) }
+                catch (error: CancellationException) { throw error }
+                catch (_: Exception) { /* The next user action can resume the inbox. */ }
+            }
+        }
+    }
+
+    private suspend fun persistCharacterPresenceTurn(
+        session: ConversationSession,
+        result: CharacterPresenceTurnResult,
+    ): PresenceCommit = withContext(NonCancellable) {
+        check(result.response.role == MessageRole.ASSISTANT)
+        when (session.persistPresenceMessage(result.response, result.incarnation, conversationRepo::existsPresenceMessage)) {
+            ConversationSession.PresenceCommitState.COMMITTED -> PresenceCommit.Committed(result.response.id.toString())
+            ConversationSession.PresenceCommitState.NOT_COMMITTED -> PresenceCommit.NotCommitted
+            ConversationSession.PresenceCommitState.UNKNOWN -> PresenceCommit.Unknown
         }
     }
 

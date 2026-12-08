@@ -5,8 +5,8 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.PagingSource
-import androidx.paging.map
 import androidx.paging.filter
+import androidx.paging.map
 import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -24,8 +24,8 @@ import me.rerere.rikkahub.data.db.fts.MessageFtsManager
 import me.rerere.rikkahub.data.db.fts.MessageSearchSort
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Conversation
-import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.GROUP_CHAT_ASSISTANT_ID
+import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.isGroupChat
 import me.rerere.rikkahub.utils.JsonInstant
 import java.time.Instant
@@ -54,17 +54,24 @@ class ConversationRepository(
         .map { conversationEntityToConversation(it, emptyList()) }
 
     fun getGroupConversations(ids: List<Uuid>): Flow<List<Conversation>> = conversationDAO.getAll()
-        .map { entities -> entities.filter {
-            it.assistantId == GROUP_CHAT_ASSISTANT_ID.toString() && it.id in ids.map(Uuid::toString)
-        }.map { conversationEntityToConversation(it, emptyList()) } }
+        .map { entities ->
+            entities.filter {
+                it.assistantId == GROUP_CHAT_ASSISTANT_ID.toString() && it.id in ids.map(Uuid::toString)
+            }.map { conversationEntityToConversation(it, emptyList()) }
+        }
 
     suspend fun getRecentConversations(assistantId: Uuid?, limit: Int = 10): List<Conversation> {
-        val recent = if (assistantId == null) conversationDAO.getRecentConversationsExcludingAssistant(
-            excludedAssistantId = GROUP_CHAT_ASSISTANT_ID.toString(), limit = limit,
-        ) else conversationDAO.getRecentConversationsOfAssistant(
-            assistantId = assistantId.toString(),
-            limit = limit
-        )
+        val recent = if (assistantId == null) {
+            conversationDAO.getRecentConversationsExcludingAssistant(
+                excludedAssistantId = GROUP_CHAT_ASSISTANT_ID.toString(),
+                limit = limit,
+            )
+        } else {
+            conversationDAO.getRecentConversationsOfAssistant(
+                assistantId = assistantId.toString(),
+                limit = limit
+            )
+        }
         return recent.map { entity ->
             val nodes = loadMessageNodes(entity.id)
             conversationEntityToConversation(entity, nodes)
@@ -318,6 +325,12 @@ class ConversationRepository(
         }
     }
 
+    /** Exact node and message ID check; a UUID mentioned in a different message is not a match. */
+    suspend fun existsPresenceMessage(conversationId: Uuid, nodeId: Uuid, messageId: Uuid): Boolean {
+        val row = messageNodeDAO.getPresenceNode(conversationId.toString(), nodeId.toString()) ?: return false
+        return JsonInstant.decodeFromString<List<UIMessage>>(row.messages).any { it.id == messageId }
+    }
+
     suspend fun existsConversationById(uuid: Uuid): Boolean {
         return conversationDAO.existsById(uuid.toString())
     }
@@ -326,11 +339,15 @@ class ConversationRepository(
         conversationDAO.getConversationById(id.toString())?.let { conversationEntityToConversation(it, emptyList()) }
 
     suspend fun countConversations(): Int {
-        return conversationDAO.countByAssistant().filter { it.assistantId != GROUP_CHAT_ASSISTANT_ID.toString() }.sumOf { it.count }
+        return conversationDAO.countByAssistant().filter {
+            it.assistantId != GROUP_CHAT_ASSISTANT_ID.toString()
+        }.sumOf { it.count }
     }
 
     suspend fun countConversationsByAssistant(): Map<Uuid, Int> {
-        return conversationDAO.countByAssistant().filter { it.assistantId != GROUP_CHAT_ASSISTANT_ID.toString() }.mapNotNull { row ->
+        return conversationDAO.countByAssistant().filter {
+            it.assistantId != GROUP_CHAT_ASSISTANT_ID.toString()
+        }.mapNotNull { row ->
             runCatching { Uuid.parse(row.assistantId) }.getOrNull()?.let { it to row.count }
         }.toMap()
     }
@@ -392,7 +409,9 @@ class ConversationRepository(
         }
         filesManager.deleteChatFiles(if (fullConversation.isGroupChat()) {
             fullConversation.files.filterNot { hasFileReference(it.toString()) }
-        } else fullConversation.files)
+        } else {
+            fullConversation.files
+        })
     }
 
     /** 删除某个owner的全部会话，复用单会话删除以清理索引、收藏、节点和聊天文件。 */

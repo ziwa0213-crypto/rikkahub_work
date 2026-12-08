@@ -75,6 +75,7 @@ data class Character(
     val styleNotes: List<String> = emptyList(),
     val styleNotesBackup: List<String> = emptyList(),
     val styleNotesUpdatedAt: Long = 0L,
+    val presence: PresenceConfig = PresenceConfig(),
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
 )
