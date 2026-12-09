@@ -7,8 +7,8 @@ An all-in-one AI platform built on RikkaHub, with four modes: Work, Characters, 
 English | [简体中文](README.md)
 </div>
 
-> ✅ **Current release: [`3.3.1-work.3`](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest)** (versionCode 212, 2026-12-01) — Characters is now a permanent mode, with SillyTavern cards, lorebooks, regex and macros; self-reinforcement lets a character record style rules on its own; the release signing key changed.
-> ⚠️ **Back up before upgrading**: the database is **34** and cannot be rolled back, and from `3.3.1-work.3` the signing key changed, so earlier builds cannot be updated in place. See "Install and upgrade" below.
+> ✅ **Latest build and download: [Releases](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest)**.
+> ⚠️ **Back up before upgrading**: the database only moves forward, and this fork changed its signing key at one point, so earlier builds cannot be updated in place. See "Install and upgrade" below.
 > ⚠️ **Back up before upgrading.** The database is **34** and only moves forward. See "Install & Upgrade" below.
 
 <div align="center">
@@ -33,7 +33,7 @@ Upstream RikkaHub is a carefully built chat client. This fork arranges it differ
 
 **This is not an official RikkaHub build.** Everything here rests on upstream work; please file issues about this fork on this repository, not upstream.
 
-- **Versioning**: `{upstream}-work.{n}`, e.g. `3.3.1-work.3`; `n` resets to 1 whenever a new upstream is merged
+- **Versioning**: `{upstream}-work.{n}`; `n` resets to 1 whenever a new upstream is merged
 - **Release cadence**: small, frequent releases — a batch of features ships as soon as it is done
 - **Languages**: English, Simplified Chinese, Traditional Chinese only
 - **Distribution**: builds ship through this repository's GitHub Releases
@@ -148,14 +148,13 @@ Not tied to one mode, but used by all of them:
 
 ## 🛣 What's next
 
-Characters is now a permanent mode, available since `3.3.1-work.1`. The remaining phases of F024:
+Characters is a permanent mode. The remaining phases of F024:
 
-- **Phase 2.5 — self-reinforcement** — already in the development build: the `character_style_note` tool, distilling candidates from a conversation, accepting / editing / rejecting each one, and rollback to the previous snapshot;
-- **Phase 3 — real-time awareness** — companion sensing and proactive outreach, design finalised;
+- **Phase 2.5 — self-reinforcement** — already implemented: the `character_style_note` tool, distilling candidates from a conversation, accepting / editing / rejecting each one, and rollback to the previous snapshot;
+- **Phase 3 — real-time awareness** — companion sensing and proactive outreach, released;
 - **Phase 4 — phone calls** — real-time voice, design finalised;
 - **Phase 5 — runtime and divination** — three SillyTavern runtimes, divination and speech.
 
-The in-development `3.3.1-work.4` (213) includes phase 2.5 plus a batch of fixes: the default character mode landing on the character list, detail-page tab state, character memory back to file-based, and the dream context budget. It is being built and checked on device.
 
 ## ⚠️ Known Limitations
 
@@ -174,7 +173,7 @@ Download the APK from **Releases**.
 
 - **Package name**: `me.rerere.rikkahub.plus` — different from upstream's `me.rerere.rikkahub`, so **this fork and official RikkaHub can coexist**
 - **Upgrading this fork**: install over it. The signature must match and versionCode must not go backwards, or Android refuses the install
-- **`3.3.1-work.3` changed the release signing key**: upgrading from an earlier build cannot be done in place — make a full backup, uninstall, install the new build, then restore. The Linux rootfs inside workspaces has to be reinstalled
+- **This fork changed its release signing key at one point**: upgrading from an earlier build cannot be done in place — make a full backup, uninstall, install the new build, then restore. The Linux rootfs inside workspaces has to be reinstalled
 - **Coming from another fork or the official app**: uninstall first; signatures differ
 - Three builds: `arm64-v8a`, `x86_64` and `universal`; most phones want `arm64-v8a`. The APK is about 16 MB (`universal` about 19 MB)
 
@@ -189,7 +188,7 @@ Download the APK from **Releases**.
 | Release package | `me.rerere.rikkahub.plus` |
 | Debug package | `me.rerere.rikkahub.debug` |
 | Version scheme | `{upstream}-work.{n}` |
-| Current release | `3.3.1-work.3` (versionCode 212, 2026-12-01) |
+| Latest build | See [Releases](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest) |
 | Database | 34 (forward only) |
 | License | AGPL-3.0 |
 
