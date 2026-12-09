@@ -229,6 +229,20 @@ class PresenceToolsTest {
         assertEquals(1, results.count { it == presenceUnavailable("daily_limit") })
     }
 
+    @Test fun `screenshot zero disables capture and expanded cap passes the old five limit`() = runBlocking {
+        val source = Source().apply { cfg = cfg!!.copy(screenshotDailyMax = 0, hitProbability = 0) }
+        assertEquals(presenceUnavailable("daily_limit"), execute(source, names[4]))
+        assertEquals(0, source.captures)
+        source.cfg = source.cfg!!.copy(screenshotDailyMax = 1000)
+        source.screenshotCount = 999
+        assertTrue(execute(source, names[4]).containsKey("text"))
+        assertEquals(1000, source.screenshotCount)
+        assertEquals(presenceUnavailable("daily_limit"), execute(source, names[4]))
+        assertEquals(1, source.captures)
+        // Zero proactive probability does not disable the existing read-only aggregate.
+        assertTrue(execute(source, names[0]).containsKey("screen"))
+    }
+
     @Test fun `screenshots sanitize before truncating and allow up to eight hundred characters`() {
         val text = "123456\n" + "文".repeat(810)
         val small = presenceScreenshotText(text, 0)

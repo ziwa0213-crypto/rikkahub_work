@@ -2917,7 +2917,7 @@
   <string name="character_presence_desc">讓角色有限感知通知、媒體與螢幕狀態，並自行選擇開口時機。</string>
   <string name="character_presence_enabled">啟用角色陪伴感知</string>
   <string name="character_presence_summary">目前已開啟 %1$d 個角色 · 每天最多 %2$d 次</string>
-  <string name="character_presence_frequency">頻率與時段</string>
+  <string name="character_presence_frequency">頻率與勿擾時段</string>
   <string name="character_presence_daily_min">每天最少次數</string>
   <string name="character_presence_daily_max">每天最多次數</string>
   <string name="character_presence_daily_gap">最小間隔（分鐘）</string>
@@ -2947,11 +2947,13 @@
   <string name="character_presence_status">今日狀態</string>
   <string name="character_presence_today_used">今日已用次數：%1$d / %2$d</string>
   <string name="character_presence_today_screenshot">今日已用截圖：%1$d / %2$d</string>
-  <string name="character_presence_next_time">下次排定時間：%1$s</string>
+  <string name="character_presence_next_time">下次檢查點：%1$s</string>
   <string name="character_presence_none">無</string>
   <string name="character_presence_selected">已選擇 %1$d 個應用</string>
   <string name="character_presence_test_now">立即測試（僅限 Debug）</string>
-  <string name="character_presence_replan_note">修改次數或時段後，當天立即按新設定重新排程；已經說過的次數不會退回。</string>
+  <string name="character_presence_replan_note">只在勿擾時段之外觸發，勿擾時段支援跨天。機率 100 代表條件符合時到點必定嘗試，越低越隨機，不改變每日上限。未命中或條件不符時該次作廢；息屏或鎖定時暫緩，連續亮屏解鎖 5 分鐘後再檢查。修改次數或勿擾時段後當天立即重新排程，已經說過的次數不會退回。</string>
   <string name="character_advanced_options">進階選項</string>
   <string name="character_local_tools_desc">日曆、剪貼簿、螢幕時間等裝置工具</string>
+  <string name="character_presence_select_all">全選</string>
+  <string name="character_presence_clear_all">全不選</string>
 </resources>

@@ -68,10 +68,10 @@ class PresenceSchedulingTest {
         assertTrue(exhausted.slots.isEmpty())
     }
 
-    @Test fun `empty invalid plan is initialized once and non scheduling options do not redraw`() {
-        val invalid = cfg.copy(activeStartMinutes = 1000, activeEndMinutes = 500)
+    @Test fun `zero count plan is initialized once and non scheduling options do not redraw`() {
+        val invalid = cfg.copy(dailyMin = 0, dailyMax = 0, activeStartMinutes = 1000, activeEndMinutes = 500)
         val initialized = replanPresence(PresenceRuntimeState(), invalid, date, at(0), false, SecureRandom())
-        assertEquals(5, initialized.dailyTarget)
+        assertEquals(0, initialized.dailyTarget)
         assertTrue(initialized.slots.isEmpty())
         val cosmetic = invalid.copy(notificationWhitelist = setOf("com.example"), screenshotEnabled = true,
             mediaEnabled = true, moodEnabled = true)
@@ -90,10 +90,23 @@ class PresenceSchedulingTest {
         assertTrue(planned.slots.all { it > at(8, 1) })
     }
 
+    @Test fun `ordinary screen rescheduling preserves a deferred slot without redrawing`() {
+        val slot = at(10)
+        val original = state().copy(slots = listOf(slot, at(14)), deferredSlotAt = slot)
+        val noDraw = object : SecureRandom() { override fun nextInt(bound: Int): Int = error("unexpected redraw") }
+        val planned = replanPresence(original, cfg, date, at(10), false, noDraw)
+        assertSame(original, planned)
+        assertEquals(slot, planned.deferredSlotAt)
+        assertEquals(slot, planned.slots.first())
+        assertEquals(0, planned.consumed)
+        assertEquals(original.used, planned.used)
+    }
+
     @Test fun `new day resets only daily counters and retains night and cooldown`() {
         val old = state().copy(day = date.minusDays(1).toString(), used = 5, screenshotUsed = 2,
             lastMediaKey = "song", lastSpokeAt = at(0) - 120_000, nightSleeping = true,
-            nightSleepDay = date.minusDays(1).toString(), lastIdleSpokeDay = "older", moodStreak = 3)
+            nightSleepDay = date.minusDays(1).toString(), lastIdleSpokeDay = "older", moodStreak = 3,
+            deferredSlotAt = at(22))
         val planned = replanPresence(old, cfg, date, at(0), false, SecureRandom())
         assertEquals(0, planned.used)
         assertEquals(0, planned.screenshotUsed)
@@ -103,6 +116,7 @@ class PresenceSchedulingTest {
         assertEquals(old.nightSleepDay, planned.nightSleepDay)
         assertEquals(old.lastIdleSpokeDay, planned.lastIdleSpokeDay)
         assertEquals(3, planned.moodStreak)
+        assertEquals(0, planned.deferredSlotAt)
     }
 
     @Test fun `slot consumption refuses replaced plans and duplicate dispatch`() {
@@ -116,6 +130,97 @@ class PresenceSchedulingTest {
         assertSame(newHash, newHash.consumeSlot(snapshot, at(10)))
         val newDay = snapshot.copy(day = date.plusDays(1).toString())
         assertSame(newDay, newDay.consumeSlot(snapshot, at(10)))
+    }
+
+    @Test fun `screen-off deferral preserves the slot until five unlocked minutes`() {
+        val slot = at(10)
+        val snapshot = state().copy(slots = listOf(slot, at(14)))
+        val deferred = snapshot.deferSlot(snapshot, slot)
+        assertEquals(0, deferred.consumed)
+        assertEquals(slot, deferred.deferredSlotAt)
+        assertNull(nextPlannedSlotAt(deferred, PresenceScreenState.Screen.OFF, 0, at(11)))
+        assertNull(nextPlannedSlotAt(deferred, PresenceScreenState.Screen.LOCKED, at(11), at(11)))
+        assertEquals(at(11, 5), nextPlannedSlotAt(deferred, PresenceScreenState.Screen.IN_USE, at(11), at(11)))
+        assertEquals(slot, nextPlannedSlotAt(deferred, PresenceScreenState.Screen.IN_USE, at(9), at(11)))
+
+        val consumed = deferred.consumeSlot(deferred, slot)
+        assertEquals(1, consumed.consumed)
+        assertEquals(0, consumed.deferredSlotAt)
+    }
+
+    @Test fun `deferral cannot attach to a slot replaced by a concurrent replan`() {
+        val snapshot = state().copy(slots = listOf(at(10)))
+        val replacement = snapshot.copy(configHash = snapshot.configHash + 1, slots = listOf(at(11)))
+        assertSame(replacement, replacement.deferSlot(snapshot, at(10)))
+    }
+
+    @Test fun `scheduling hash ignores legacy active times and probability`() {
+        assertEquals(scheduleHash(cfg), scheduleHash(cfg.copy(activeStartMinutes = 5, activeEndMinutes = 6)))
+        assertNotEquals(scheduleHash(cfg), scheduleHash(cfg.copy(quietStartMinutes = 20)))
+        assertEquals(scheduleHash(cfg), scheduleHash(cfg.copy(hitProbability = 99)))
+    }
+
+    @Test fun `dispatch defers without consuming then consumes once after continuous unlocked time`() {
+        val snapshot = state().copy(slots = listOf(at(10), at(14)))
+        val deferred = snapshot.advanceSlot(snapshot, at(10), PresenceScreenState.Screen.OFF, 0, at(10))
+        assertEquals(0, deferred.consumed)
+        assertEquals(0, deferred.used)
+        assertEquals(at(10), deferred.deferredSlotAt)
+        assertSame(deferred, deferred.advanceSlot(deferred, at(10), PresenceScreenState.Screen.IN_USE,
+            at(11), at(11, 4)))
+        val consumed = deferred.advanceSlot(deferred, at(10), PresenceScreenState.Screen.IN_USE,
+            at(11), at(11, 5))
+        assertEquals(1, consumed.consumed)
+        assertEquals(0, consumed.used)
+        assertEquals(0L, consumed.deferredSlotAt)
+        assertSame(consumed, consumed.advanceSlot(deferred, at(10), PresenceScreenState.Screen.IN_USE,
+            at(11), at(11, 5)))
+    }
+
+    @Test fun `relocking restarts the deferred wait and missing screen timing never consumes`() {
+        val state = state().copy(slots = listOf(at(10)), deferredSlotAt = at(10))
+        assertSame(state, state.advanceSlot(state, at(10), PresenceScreenState.Screen.IN_USE, 0, at(11, 5)))
+        assertNull(nextPlannedSlotAt(state, PresenceScreenState.Screen.IN_USE, 0, at(11, 5)))
+        val relocked = state.advanceSlot(state, at(10), PresenceScreenState.Screen.LOCKED, 0, at(11, 4))
+        assertEquals(0, relocked.consumed)
+        assertEquals(at(12, 5), nextPlannedSlotAt(relocked, PresenceScreenState.Screen.IN_USE, at(12), at(12)))
+        assertSame(relocked, relocked.advanceSlot(relocked, at(10), PresenceScreenState.Screen.IN_USE,
+            at(12), at(12, 4)))
+    }
+
+    @Test fun `dispatch leaves sleeping exhausted and concurrently replaced plans untouched`() {
+        val snapshot = state().copy(slots = listOf(at(10)))
+        for (latest in listOf(snapshot.copy(nightSleeping = true), snapshot.copy(used = 5),
+            snapshot.copy(configHash = snapshot.configHash + 1), snapshot.copy(slots = listOf(at(11))))) {
+            assertSame(latest, latest.advanceSlot(snapshot, at(10), PresenceScreenState.Screen.IN_USE, at(9), at(12)))
+        }
+    }
+
+    @Test fun `zero and full probability never spend quota before atomic claim`() {
+        val state = state().copy(slots = listOf(at(10)))
+        val consumed = state.advanceSlot(state, at(10), PresenceScreenState.Screen.IN_USE, at(9), at(10))
+        assertEquals(1, consumed.consumed)
+        assertEquals(0, consumed.used)
+        val noDraw = object : SecureRandom() { override fun nextInt(bound: Int): Int = error("endpoint rolled dice") }
+        assertFalse(shouldTriggerSlot(noDraw, 0))
+        assertTrue(shouldTriggerSlot(noDraw, 100))
+        val claimed = consumed.claim(Uuid.random(), at(10), 0).first
+        assertEquals(1, claimed.used)
+        assertEquals(at(10), claimed.lastSpokeAt)
+    }
+
+    @Test fun `configuration and wall clock changes replace deferrals and preserve already used quota`() {
+        val old = state().copy(slots = listOf(at(10)), deferredSlotAt = at(10), used = 2)
+        val forced = replanPresence(old, cfg, date, at(11), true, SecureRandom())
+        assertEquals(0L, forced.deferredSlotAt)
+        assertEquals(2, forced.used)
+        assertEquals(5, forced.dailyTarget)
+        assertTrue(forced.slots.all { it > at(11, 1) })
+        val zero = replanPresence(old, cfg.copy(dailyMin = 0, dailyMax = 0), date, at(11), false, SecureRandom())
+        assertEquals(0L, zero.deferredSlotAt)
+        assertEquals(2, zero.used)
+        assertEquals(0, zero.dailyTarget)
+        assertTrue(zero.slots.isEmpty())
     }
 
     @Test fun `night alarms advance to the later characters threshold and stop with no pending slots`() {

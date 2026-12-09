@@ -2918,7 +2918,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="character_presence_desc">让角色有限感知通知、媒体和屏幕状态，并自行选择开口时机。</string>
   <string name="character_presence_enabled">开启角色陪伴感知</string>
   <string name="character_presence_summary">当前开启 %1$d 个角色 · 每天最多 %2$d 次</string>
-  <string name="character_presence_frequency">频率与时段</string>
+  <string name="character_presence_frequency">频率与免打扰</string>
   <string name="character_presence_daily_min">每天最少次数</string>
   <string name="character_presence_daily_max">每天最多次数</string>
   <string name="character_presence_daily_gap">最小间隔（分钟）</string>
@@ -2948,11 +2948,13 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="character_presence_status">今日状态</string>
   <string name="character_presence_today_used">今日已用次数：%1$d / %2$d</string>
   <string name="character_presence_today_screenshot">今日已用截屏：%1$d / %2$d</string>
-  <string name="character_presence_next_time">下次计划时间：%1$s</string>
+  <string name="character_presence_next_time">下次检查点：%1$s</string>
   <string name="character_presence_none">无</string>
   <string name="character_presence_selected">已选择 %1$d 个应用</string>
   <string name="character_presence_test_now">现在试一次（仅 Debug）</string>
-  <string name="character_presence_replan_note">修改次数或时段后，当天立即按新设置重排；已经说过的次数不会退回来。</string>
+  <string name="character_presence_replan_note">只在免打扰之外的时间触发，免打扰支持跨天。概率 100 表示条件满足时到点必尝试，越低越随机，不改变每日上限。未命中或条件不满足时该次作废；息屏或锁屏时暂缓，连续亮屏解锁 5 分钟后再检查。修改次数或免打扰时段后当天立即重排，已经说过的次数不会退回来。</string>
   <string name="character_advanced_options">高级选项</string>
   <string name="character_local_tools_desc">日历、剪贴板、屏幕时间等设备工具</string>
+  <string name="character_presence_select_all">全选</string>
+  <string name="character_presence_clear_all">全不选</string>
 </resources>

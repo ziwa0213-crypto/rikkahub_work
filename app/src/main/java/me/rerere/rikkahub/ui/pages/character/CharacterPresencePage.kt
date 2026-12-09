@@ -76,6 +76,7 @@ internal fun CharacterPresencePage(id: String) {
         onPauseOrDispose { }
     }
     LaunchedEffect(picker) {
+        apps = null
         if (picker != null) apps = withContext(Dispatchers.IO) {
             try {
                 val pm = context.packageManager
@@ -93,9 +94,16 @@ internal fun CharacterPresencePage(id: String) {
         }
     }
     val enabledCount = settings.characters.count { it.presence.enabled }
-    val maxTotal = settings.characters.filter { it.presence.enabled }.sumOf { it.presence.dailyMax.coerceIn(1, 5) }
+    val maxTotal = settings.characters.filter { it.presence.enabled }.sumOf { it.presence.dailyMax.coerceIn(0, 1000) }
     val today = runState.value.takeIf { it.day == java.time.LocalDate.now().toString() }
-    val next = today?.slots?.getOrNull(today.consumed)
+    val next = today?.let {
+        nextPlannedSlotAt(
+            it,
+            PresenceScreenState.current(context),
+            PresenceScreenState.screenOnSince(context),
+            System.currentTimeMillis(),
+        )
+    }
 
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.character_presence_title)) }, navigationIcon = { BackButton() }) }) { padding ->
         if (character == null) return@Scaffold
@@ -110,15 +118,14 @@ internal fun CharacterPresencePage(id: String) {
             }
             item {
                 CardGroup(title = { Text(stringResource(R.string.character_presence_frequency)) }) {
-                    formItem { PresenceNumber(stringResource(R.string.character_presence_daily_min), config.dailyMin, 1..5) { n ->
-                        update { it.copy(dailyMin = n, dailyMax = it.dailyMax.coerceAtLeast(n)) }
+                    formItem { PresenceNumber(stringResource(R.string.character_presence_daily_min), config.dailyMin, 1000) { n ->
+                        update { it.copy(dailyMin = n, dailyMax = it.dailyMax.coerceIn(n, 1000)) }
                     } }
-                    formItem { PresenceNumber(stringResource(R.string.character_presence_daily_max), config.dailyMax, 1..5) { n ->
-                        update { it.copy(dailyMax = n, dailyMin = it.dailyMin.coerceAtMost(n)) }
+                    formItem { PresenceNumber(stringResource(R.string.character_presence_daily_max), config.dailyMax, 1000) { n ->
+                        update { it.copy(dailyMax = n, dailyMin = it.dailyMin.coerceIn(0, n)) }
                     } }
-                    formItem { PresenceNumber(stringResource(R.string.character_presence_daily_gap), config.minGapMinutes, 30..360) { n -> update { it.copy(minGapMinutes = n) } } }
-                    formItem { PresenceMinute(stringResource(R.string.character_presence_active_start), config.activeStartMinutes) { n -> update { it.copy(activeStartMinutes = n) } } }
-                    formItem { PresenceMinute(stringResource(R.string.character_presence_active_end), config.activeEndMinutes) { n -> update { it.copy(activeEndMinutes = n) } } }
+                    formItem { PresenceNumber(stringResource(R.string.character_presence_daily_gap), config.minGapMinutes, 10080) { n -> update { it.copy(minGapMinutes = n) } } }
+                    formItem { PresenceNumber(stringResource(R.string.character_entry_probability), config.hitProbability, 100) { n -> update { it.copy(hitProbability = n) } } }
                     formItem { PresenceMinute(stringResource(R.string.character_presence_quiet_start), config.quietStartMinutes) { n -> update { it.copy(quietStartMinutes = n) } } }
                     formItem { PresenceMinute(stringResource(R.string.character_presence_quiet_end), config.quietEndMinutes) { n -> update { it.copy(quietEndMinutes = n) } } }
                     item(headlineContent = { Text(stringResource(R.string.character_presence_replan_note)) })
@@ -138,7 +145,7 @@ internal fun CharacterPresencePage(id: String) {
                     if (config.screenshotEnabled) {
                         item(onClick = { picker = "screenshots" }, headlineContent = { Text(stringResource(R.string.character_presence_screenshot_whitelist)) },
                             supportingContent = { Text(stringResource(R.string.character_presence_selected, config.screenshotWhitelist.size)) })
-                        formItem { PresenceNumber(stringResource(R.string.character_presence_screenshot_max), config.screenshotDailyMax, 0..5) { n -> update { it.copy(screenshotDailyMax = n) } } }
+                        formItem { PresenceNumber(stringResource(R.string.character_presence_screenshot_max), config.screenshotDailyMax, 1000) { n -> update { it.copy(screenshotDailyMax = n) } } }
                     }
                     switchItem(config.moodEnabled, { value -> update { cfg -> cfg.copy(moodEnabled = value) } }, headlineContent = { Text(stringResource(R.string.character_presence_mood)) })
                 }
@@ -167,18 +174,22 @@ internal fun CharacterPresencePage(id: String) {
 private fun permissionState(granted: Boolean) = stringResource(if (granted) R.string.character_presence_granted else R.string.character_presence_not_granted)
 
 @Composable
-private fun PresenceNumber(label: String, value: Int, range: IntRange, onValue: (Int) -> Unit) {
-    var text by remember { mutableStateOf(value.toString()) }
+private fun PresenceNumber(label: String, value: Int, maxValue: Int, onValue: (Int) -> Unit) {
+    var text by remember { mutableStateOf(value.coerceIn(0, maxValue).toString()) }
     var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(value, focused) { if (!focused) text = value.toString() }
+    LaunchedEffect(value, focused) { if (!focused) text = value.coerceIn(0, maxValue).toString() }
     OutlinedTextField(text, { input ->
-        if (input.length <= 3 && input.all(Char::isDigit)) {
-            text = input
-            input.toIntOrNull()?.takeIf { it in range }?.let(onValue)
+        text = input
+        if (input.isNotEmpty()) onValue(parsePresenceNumber(input, maxValue))
+    }, Modifier.fillMaxWidth().onFocusChanged { focus ->
+        if (focused && !focus.isFocused) {
+            val parsed = parsePresenceNumber(text, maxValue)
+            text = parsed.toString()
+            onValue(parsed)
         }
-    }, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }, label = { Text(label) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        supportingText = { Text("${range.first}–${range.last}") })
+        focused = focus.isFocused
+    }, label = { Text(label) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
 }
 
 @Composable
@@ -213,22 +224,36 @@ private fun PresenceAppPicker(mode: String, apps: List<PresenceApp>?, config: Pr
         else -> R.string.character_presence_sensitive
     })) }, text = {
         if (apps == null) CircularProgressIndicator()
-        else LazyColumn(Modifier.heightIn(max = 460.dp)) {
-            items(apps.size) { index ->
-                val app = apps[index]
-                val checked = app.packageName in selected
-                Row(Modifier.fillMaxWidth().clickable {
-                    when (mode) {
-                        "notifications" -> update { cfg -> cfg.copy(notificationWhitelist = if (checked) cfg.notificationWhitelist - app.packageName else cfg.notificationWhitelist + app.packageName) }
-                        "screenshots" -> update { cfg -> cfg.copy(screenshotWhitelist = if (checked) cfg.screenshotWhitelist - app.packageName else cfg.screenshotWhitelist + app.packageName) }
-                        else -> update { cfg ->
-                            if (app.packageName in builtIn) cfg.copy(disabledSensitivePackages = if (checked) cfg.disabledSensitivePackages + app.packageName else cfg.disabledSensitivePackages - app.packageName)
-                            else cfg.copy(sensitivePackages = if (checked) cfg.sensitivePackages - app.packageName else cfg.sensitivePackages + app.packageName)
-                        }
+        else Column {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = {
+                    update { cfg ->
+                        updatePresenceAppSelection(cfg, mode, apps.map { it.packageName }.toSet(), selected = true)
                     }
-                }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = checked, onCheckedChange = null)
-                    Column(Modifier.weight(1f).padding(start = 8.dp)) { Text(app.label); Text(app.packageName, style = MaterialTheme.typography.bodySmall) }
+                }) { Text(stringResource(R.string.character_presence_select_all)) }
+                TextButton(onClick = {
+                    update { cfg ->
+                        updatePresenceAppSelection(cfg, mode, apps.map { it.packageName }.toSet(), selected = false)
+                    }
+                }) { Text(stringResource(R.string.character_presence_clear_all)) }
+            }
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                items(apps.size) { index ->
+                    val app = apps[index]
+                    val checked = app.packageName in selected
+                    Row(Modifier.fillMaxWidth().clickable {
+                        when (mode) {
+                            "notifications" -> update { cfg -> cfg.copy(notificationWhitelist = if (checked) cfg.notificationWhitelist - app.packageName else cfg.notificationWhitelist + app.packageName) }
+                            "screenshots" -> update { cfg -> cfg.copy(screenshotWhitelist = if (checked) cfg.screenshotWhitelist - app.packageName else cfg.screenshotWhitelist + app.packageName) }
+                            else -> update { cfg ->
+                                if (app.packageName in builtIn) cfg.copy(disabledSensitivePackages = if (checked) cfg.disabledSensitivePackages + app.packageName else cfg.disabledSensitivePackages - app.packageName)
+                                else cfg.copy(sensitivePackages = if (checked) cfg.sensitivePackages - app.packageName else cfg.sensitivePackages + app.packageName)
+                            }
+                        }
+                    }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = checked, onCheckedChange = null)
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) { Text(app.label); Text(app.packageName, style = MaterialTheme.typography.bodySmall) }
+                    }
                 }
             }
         }

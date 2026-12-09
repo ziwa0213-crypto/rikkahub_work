@@ -24,6 +24,7 @@ data class PresenceRuntimeState(
     val nightSleeping: Boolean = false,
     val nightSleepDay: String = "",
     val screenOnSince: Long = 0,
+    val deferredSlotAt: Long = 0,
     val moodStreak: Int = 0,
 )
 
@@ -48,7 +49,30 @@ internal fun PresenceRuntimeState.rollback(claim: PresenceClaim): PresenceRuntim
 /** The snapshot's slot must still belong to this plan, including after a configuration replan. */
 internal fun PresenceRuntimeState.consumeSlot(snapshot: PresenceRuntimeState, slotAt: Long): PresenceRuntimeState =
     if (day != snapshot.day || configHash != snapshot.configHash || consumed != snapshot.consumed ||
-        slots.getOrNull(consumed) != slotAt) this else copy(consumed = consumed + 1)
+        slots.getOrNull(consumed) != slotAt) this else copy(
+        consumed = consumed + 1,
+        deferredSlotAt = if (deferredSlotAt == slotAt) 0 else deferredSlotAt,
+    )
+
+/** Defer only the still-current slot; a concurrent replan makes this a no-op. */
+internal fun PresenceRuntimeState.deferSlot(snapshot: PresenceRuntimeState, slotAt: Long): PresenceRuntimeState =
+    if (day != snapshot.day || configHash != snapshot.configHash || consumed != snapshot.consumed ||
+        slots.getOrNull(consumed) != slotAt) this else copy(deferredSlotAt = slotAt)
+
+/** Screen deferral and consumption share the same atomic snapshot validation. */
+internal fun PresenceRuntimeState.advanceSlot(
+    snapshot: PresenceRuntimeState,
+    slotAt: Long,
+    screen: PresenceScreenState.Screen,
+    screenOnSince: Long,
+    now: Long,
+): PresenceRuntimeState {
+    if (nightSleeping || used >= dailyTarget || now < slotAt) return this
+    if (screen != PresenceScreenState.Screen.IN_USE) return deferSlot(snapshot, slotAt)
+    val checkAt = nextPlannedSlotAt(this, screen, screenOnSince, now) ?: return this
+    if (now < checkAt) return this
+    return consumeSlot(snapshot, slotAt)
+}
 
 object PresenceRuntimeStore {
     private val revision = MutableStateFlow(0L)

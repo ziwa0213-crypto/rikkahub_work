@@ -27,21 +27,116 @@ class CharacterPresenceCoreTest {
         assertTrue("unexpected sample rate $hits", hits in 4_500..5_500)
     }
 
-    @Test fun `draw target stays between one and five with requested default range`() {
+    @Test fun `draw target honors zero to one thousand with safe range normalization`() {
         val random = SecureRandom()
         repeat(1000) { assertTrue(drawTarget(PresenceConfig(), random) in 2..5) }
-        assertTrue(drawTarget(PresenceConfig(dailyMin = 0, dailyMax = 0), random) in 1..5)
+        assertEquals(0, drawTarget(PresenceConfig(dailyMin = 0, dailyMax = 0), random))
+        assertEquals(1000, drawTarget(PresenceConfig(dailyMin = 1000, dailyMax = 1000), random))
+        assertEquals(1000, drawTarget(PresenceConfig(dailyMin = 2000, dailyMax = -1), random))
+        assertEquals(0, screenshotDailyLimit(PresenceConfig(screenshotDailyMax = -1)))
+        assertEquals(1000, screenshotDailyLimit(PresenceConfig(screenshotDailyMax = 5000)))
+        assertEquals(0L, presenceMinGapMillis(PresenceConfig(minGapMinutes = -1)))
+        assertEquals(10_080L * 60_000L, presenceMinGapMillis(PresenceConfig(minGapMinutes = 20_000)))
     }
 
-    @Test fun `generated slots honor active and quiet periods and minimum gap`() {
+    @Test fun `generated slots ignore legacy active period and honor quiet period and minimum gap`() {
         val cfg = PresenceConfig(dailyMin = 4, dailyMax = 4, minGapMinutes = 35,
-            activeStartMinutes = 8 * 60, activeEndMinutes = 20 * 60,
+            activeStartMinutes = 1000, activeEndMinutes = 500,
             quietStartMinutes = 13 * 60, quietEndMinutes = 14 * 60)
         val slots = generateSlots(cfg, LocalDate.of(2026, 12, 7), 4, SecureRandom())
         assertEquals(4, slots.size)
         val minutes = slots.map { Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).let { z -> z.hour * 60 + z.minute } }
-        assertTrue(minutes.all { it in 480 until 1200 && it !in 780 until 840 })
+        assertTrue(minutes.all { it in 0 until 1440 && it !in 780 until 840 })
         assertTrue(slots.zipWithNext().all { (a, b) -> b - a >= 35 * 60_000L })
+        assertTrue(generateSlots(cfg.copy(minGapMinutes = 1440), LocalDate.of(2026, 12, 7), 5, SecureRandom()).size <= 1)
+    }
+
+    @Test fun `available windows remove cross-day and same-day quiet intervals`() {
+        val day = LocalDate.of(2026, 12, 7)
+        val crossDay = availableWindows(PresenceConfig(quietStartMinutes = 1380, quietEndMinutes = 480), day)
+        assertEquals(1, crossDay.size)
+        assertEquals(480, Instant.ofEpochMilli(crossDay.single().first).atZone(java.time.ZoneId.systemDefault()).hour * 60 +
+            Instant.ofEpochMilli(crossDay.single().first).atZone(java.time.ZoneId.systemDefault()).minute)
+        assertEquals(1380, Instant.ofEpochMilli(crossDay.single().last + 1).atZone(java.time.ZoneId.systemDefault()).hour * 60 +
+            Instant.ofEpochMilli(crossDay.single().last + 1).atZone(java.time.ZoneId.systemDefault()).minute)
+
+        val split = availableWindows(PresenceConfig(quietStartMinutes = 720, quietEndMinutes = 840), day)
+        assertEquals(2, split.size)
+        assertEquals(6, generateSlots(PresenceConfig(quietStartMinutes = 720, quietEndMinutes = 840,
+            minGapMinutes = 0), day, 6, SecureRandom()).size)
+        val times = generateSlots(PresenceConfig(quietStartMinutes = 720, quietEndMinutes = 840,
+            minGapMinutes = 0), day, 6, SecureRandom()).map { Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()) }
+        assertTrue(times.any { it.hour < 12 })
+        assertTrue(times.any { it.hour >= 14 })
+    }
+
+    @Test fun `slot probability endpoints are deterministic`() {
+        val random = SecureRandom()
+        repeat(10) {
+            assertTrue(shouldTriggerSlot(random, 100))
+            assertFalse(shouldTriggerSlot(random, 0))
+        }
+        assertTrue(shouldTriggerSlot(random, 200))
+        assertFalse(shouldTriggerSlot(random, -1))
+    }
+
+    @Test fun `probability threshold and safe slot count are exact`() {
+        val low = object : SecureRandom() { override fun nextInt(bound: Int): Int = 24 }
+        val boundary = object : SecureRandom() { override fun nextInt(bound: Int): Int = 25 }
+        assertTrue(shouldTriggerSlot(low, 25))
+        assertFalse(shouldTriggerSlot(boundary, 25))
+        val config = PresenceConfig(minGapMinutes = 0, quietStartMinutes = 0, quietEndMinutes = 0)
+        assertEquals(1000, generateSlots(config, LocalDate.of(2026, 12, 9), Int.MAX_VALUE, SecureRandom()).size)
+        assertTrue(generateSlots(config, LocalDate.of(2026, 12, 9), 0, SecureRandom()).isEmpty())
+    }
+
+    @Test fun `quiet windows follow local wall time through daylight saving transitions`() {
+        val previous = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+            val config = PresenceConfig(quietStartMinutes = 60, quietEndMinutes = 150, minGapMinutes = 0)
+            for (day in listOf(LocalDate.of(2026, 3, 8), LocalDate.of(2026, 11, 1))) {
+                val windows = availableWindows(config, day)
+                for (window in windows) {
+                    var at = window.first
+                    while (at <= window.last) {
+                        val local = Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
+                        assertFalse(isQuiet(config, local.hour * 60 + local.minute))
+                        at += 60_000
+                    }
+                }
+                val times = generateSlots(config, day, 20, SecureRandom())
+                assertEquals(20, times.size)
+                assertTrue(times.all { time -> windows.any { time in it } })
+            }
+        } finally {
+            java.util.TimeZone.setDefault(previous)
+        }
+    }
+
+    @Test fun `bulk app selection supports all presence lists including sensitive defaults`() {
+        val apps = setOf("reader.app", "mail.app") + SensitiveAppPolicy.BUILT_IN
+        val notifications = updatePresenceAppSelection(PresenceConfig(notificationWhitelist = setOf("old.app")),
+            "notifications", apps, selected = true)
+        assertEquals(setOf("old.app") + apps, notifications.notificationWhitelist)
+        assertTrue(updatePresenceAppSelection(notifications, "notifications", apps, selected = false)
+            .notificationWhitelist.isEmpty())
+
+        val screenshots = updatePresenceAppSelection(PresenceConfig(), "screenshots", apps, selected = true)
+        assertEquals(apps, screenshots.screenshotWhitelist)
+        assertTrue(updatePresenceAppSelection(screenshots, "screenshots", apps, selected = false)
+            .screenshotWhitelist.isEmpty())
+
+        val sensitive = updatePresenceAppSelection(PresenceConfig(disabledSensitivePackages = SensitiveAppPolicy.BUILT_IN),
+            "sensitive", apps, selected = true)
+        assertEquals(setOf("reader.app", "mail.app"), sensitive.sensitivePackages)
+        assertTrue(sensitive.disabledSensitivePackages.isEmpty())
+        val cleared = updatePresenceAppSelection(sensitive, "sensitive", apps, selected = false)
+        assertTrue(cleared.sensitivePackages.isEmpty())
+        assertEquals(SensitiveAppPolicy.BUILT_IN, cleared.disabledSensitivePackages)
+        val old = PresenceConfig(sensitivePackages = setOf("hidden.app"), disabledSensitivePackages = SensitiveAppPolicy.BUILT_IN)
+        assertEquals(old, updatePresenceAppSelection(old, "sensitive", emptySet(), selected = true))
+        assertTrue("hidden.app" in updatePresenceAppSelection(old, "sensitive", apps, selected = true).sensitivePackages)
     }
 
     @Test fun `old character json gets disabled presence defaults`() {

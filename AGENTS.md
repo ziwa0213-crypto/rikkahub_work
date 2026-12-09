@@ -1,5 +1,15 @@
 # Repository Guidelines
 
+## 当前增量：角色感知参数与调度调整（2026-12-09）
+
+- 在干净 HEAD `4abcc12ec864c5dca6d0e9938c70b6aa6a1e3f0b` 上叠加参数/概率/息屏延迟/全选/免打扰调整，实际源码为维护者设置的 `3.3.4-work.3 / 216`、DB34；本批不改版号。继续仅源码/JVM/格式/说明与 GitHub 验收，版本/构建/ZIP/上传由维护者桌面菜单处理，不 Play/Lint/assemble/AAB/ZIP、提交/推送/tag/发布或设备/真实模型操作。
+- PresenceConfig 新增默认100的 hitProbability，主动入口统一在条件满足后、tryClaim之前掷一次骰；0不主动，100条件满足即尝试，未命中不占used。概率不进排期指纹，不重抽每日目标；五个只读感知工具仍可查询，截图抽样保持。
+- 次数/截图上限0～1000，间隔0～10080分钟，输入粘贴/非法/溢出静默钳制；后端相同安全边界。activeStart/End字段与旧文案保留，仅停止产品读取/UI展示；按全天减免打扰生成时刻，跨天/两段/夏令时共用同一isQuiet判定。不可同时满足次数与间隔时保留随机安全子集，不退回违反间隔的固定点。
+- OFF/LOCKED到点用同一原子更新核对并记录deferredSlotAt，consumed/used不动；解锁连续5分钟后消费，重锁重计，其他主动入口不能提前越过等待。亮屏只scheduleNext重设闹钟，不force重抽；配置/跨日/系统时间强制重排清旧延迟。夜间休眠优先并清延迟；息屏仅有延迟slot时，取消slot/signal/fallback但保留必要夜间检查链，完全无剩余或全关闭仍全取消。
+- 三种应用列表全选合并最新配置，全不选清白名单或将内置敏感项禁用并清自定义项；重开列表先清旧加载缓存。三语复用现有概率标签与排期说明，仅全选/全不选各+2，总数各2944、key/占位符一致。PresenceSenseReader仅放宽指定截图上限，不改原schema/OCR/敏感边界。
+- 最终GitHub Debug编译/完整App JVM/SpotlessCheck通过，5分22秒，249任务（20执行/229未变）；182套件/1271项（1270通过/1缺既有归档样本跳过），0失败/错误，本批+16。未运行AI独立JVM或Play，不把前批报告计入本批。115保护文件与HEAD相同、Git index/HEAD保持；无本批提交hash。
+- 根DELIVERY/交付说明/CHANGES/FEATURES已更新；实现与V1～V14待设备验收见 `docs/character-presence-scheduling-20261209.md`，日志/XML/静态校验/行数与回滚材料见 `artifacts/presence-schedule-20261209-09bzql8n/`。JVM不能代替真机锁屏/厂商后台/OCR/真实模型验收。
+
 ## 当前增量：角色感知独立工具、高级选项与自主通知（2026-12-09）
 
 - 承接 F024 第三期并发定稿 v8，只改源码/JVM/格式/说明。实际基线已由维护者设为 `3.3.4-work.2 / 215`，本批未改；后续版本、APK/源码 ZIP/上传由维护者桌面菜单完成。本轮不 assemble/AAB/ZIP、不 commit/push/tag/发布、不操作设备或真实模型/数据，仅 GitHub 验收。

@@ -2916,7 +2916,7 @@ Modified: %2$s</string>
   <string name="character_presence_desc">Let this character use limited context from notifications, media, and screen state to choose when to speak.</string>
   <string name="character_presence_enabled">Enable character presence</string>
   <string name="character_presence_summary">%1$d characters enabled · up to %2$d messages per day</string>
-  <string name="character_presence_frequency">Frequency and schedule</string>
+  <string name="character_presence_frequency">Frequency and quiet time</string>
   <string name="character_presence_daily_min">Minimum messages per day</string>
   <string name="character_presence_daily_max">Maximum messages per day</string>
   <string name="character_presence_daily_gap">Minimum gap (minutes)</string>
@@ -2946,11 +2946,13 @@ Modified: %2$s</string>
   <string name="character_presence_status">Today</string>
   <string name="character_presence_today_used">Messages used today: %1$d / %2$d</string>
   <string name="character_presence_today_screenshot">Screenshots used today: %1$d / %2$d</string>
-  <string name="character_presence_next_time">Next scheduled time: %1$s</string>
+  <string name="character_presence_next_time">Next check point: %1$s</string>
   <string name="character_presence_none">None</string>
   <string name="character_presence_selected">%1$d apps selected</string>
   <string name="character_presence_test_now">Try speaking now (Debug only)</string>
-  <string name="character_presence_replan_note">Changing the frequency or time periods replans the rest of today immediately. Attempts already used are not refunded.</string>
+  <string name="character_presence_replan_note">Only times outside the quiet period can trigger a message; the quiet period may cross midnight. 100 means every eligible check point is attempted; lower probabilities are more random and do not change the daily cap. Missed or blocked slots expire, except when the screen is off or locked: those wait for five continuous unlocked minutes. Changing frequency or quiet times replans today; attempts already used are not refunded.</string>
   <string name="character_advanced_options">Advanced options</string>
   <string name="character_local_tools_desc">Calendar, clipboard, screen time and other device tools</string>
+  <string name="character_presence_select_all">Select all</string>
+  <string name="character_presence_clear_all">Clear all</string>
 </resources>

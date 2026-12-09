@@ -7,6 +7,7 @@ data class PresenceConfig(
     val enabled: Boolean = false,
     val dailyMin: Int = 2,
     val dailyMax: Int = 5,
+    val hitProbability: Int = 100,
     val minGapMinutes: Int = 90,
     val activeStartMinutes: Int = 480,
     val activeEndMinutes: Int = 1380,

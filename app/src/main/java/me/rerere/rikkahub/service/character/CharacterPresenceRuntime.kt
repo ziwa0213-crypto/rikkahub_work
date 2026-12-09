@@ -115,10 +115,14 @@ class CharacterPresenceRuntime(
                     val now = System.currentTimeMillis()
                     val snapshot = PresenceRuntimeStore.load(context, char.id)
                     val slotAt = snapshot.slots.getOrNull(snapshot.consumed) ?: continue
+                    if (!char.presence.enabled || snapshot.configHash != scheduleHash(char.presence)) continue
                     if (now < slotAt) continue
                     var consumed = false
                     PresenceRuntimeStore.update(context, char.id) { latest ->
-                        latest.consumeSlot(snapshot, slotAt).also { consumed = it !== latest }
+                        latest.advanceSlot(
+                            snapshot, slotAt, PresenceScreenState.current(context),
+                            PresenceScreenState.screenOnSince(context), now,
+                        ).also { consumed = it.consumed == latest.consumed + 1 }
                     }
                     if (consumed && attempt(char, "scheduled")) delay(30_000)
                 }
@@ -157,8 +161,13 @@ class CharacterPresenceRuntime(
         val state = PresenceRuntimeStore.load(context, char.id)
         if (!cfg.enabled || state.day != LocalDate.now().toString() || state.nightSleeping ||
             state.used >= state.dailyTarget || PresenceScreenState.current(context) != PresenceScreenState.Screen.IN_USE ||
-            minute !in cfg.activeStartMinutes.coerceIn(0, 1439) until cfg.activeEndMinutes.coerceIn(0, 1439) || isQuiet(cfg, minute)) return false
-        if (state.lastSpokeAt > 0 && now - state.lastSpokeAt < cfg.minGapMinutes.coerceIn(0, 1439) * 60_000L) return false
+            isQuiet(cfg, minute)) return false
+        if (state.lastSpokeAt > 0 && now - state.lastSpokeAt < presenceMinGapMillis(cfg)) return false
+        if (state.deferredSlotAt > 0) {
+            val readyAt = nextPlannedSlotAt(state, PresenceScreenState.Screen.IN_USE,
+                PresenceScreenState.screenOnSince(context), now) ?: return false
+            if (now < readyAt) return false
+        }
         return !SensitiveAppPolicy.isSensitive(context, cfg)
     }
 
@@ -169,8 +178,10 @@ class CharacterPresenceRuntime(
         if (!canSpeakNow(char, now)) return false
         val recent = conversations.getRecentConversations(char.id, 1).firstOrNull()
         if (recent != null && chat.value.getGenerationJobStateFlow(recent.id).first()?.isActive == true) return false
-        val claim = PresenceRuntimeStore.tryClaim(context, char.id, now,
-            char.presence.minGapMinutes.coerceIn(0, 1439) * 60_000L, scheduleHash(char.presence)) ?: return false
+        if (!shouldTriggerSlot(random, char.presence.hitProbability)) return false
+        val claim = PresenceRuntimeStore.tryClaim(
+            context, char.id, now, presenceMinGapMillis(char.presence), scheduleHash(char.presence),
+        ) ?: return false
         var settled = false
         val currentJob = currentCoroutineContext()[Job]
         synchronized(jobs) { if (currentJob != null) jobs[char.id] = currentJob }
@@ -266,7 +277,12 @@ class CharacterPresenceRuntime(
                     allowWake = state.nightSleepDay != LocalDate.now().toString(),
                 )
                 when {
-                    sleeping && !state.nightSleeping -> state.copy(nightSleeping = true, nightSleepDay = LocalDate.now().toString(), consumed = state.slots.size)
+                    sleeping && !state.nightSleeping -> state.copy(
+                        nightSleeping = true,
+                        nightSleepDay = LocalDate.now().toString(),
+                        consumed = state.slots.size,
+                        deferredSlotAt = 0,
+                    )
                     !sleeping && state.nightSleeping -> state.copy(nightSleeping = false).also { woke = true }
                     else -> state
                 }
@@ -282,6 +298,7 @@ class CharacterPresenceRuntime(
             morningJob?.cancel()
             CharacterPresenceScheduler.ensureCurrentDay(context)
             val woke = mutex.withLock { updateNightState() }
+            // Recompute the deferred alarm without redrawing quota or reviving consumed slots.
             CharacterPresenceScheduler.scheduleNext(context, forceReplan = woke)
             if (PresenceScreenState.current(context) == PresenceScreenState.Screen.IN_USE) {
                 morningJob = launchTask {

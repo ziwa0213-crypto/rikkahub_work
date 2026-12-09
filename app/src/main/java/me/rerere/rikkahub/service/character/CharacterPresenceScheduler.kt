@@ -16,16 +16,27 @@ import me.rerere.rikkahub.data.model.PresenceConfig
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.security.SecureRandom
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
-internal fun scheduleHash(cfg: PresenceConfig) = listOf(cfg.dailyMin, cfg.dailyMax, cfg.minGapMinutes,
-    cfg.activeStartMinutes, cfg.activeEndMinutes, cfg.quietStartMinutes, cfg.quietEndMinutes).hashCode()
+internal fun scheduleHash(cfg: PresenceConfig) = listOf(
+    cfg.dailyMin,
+    cfg.dailyMax,
+    cfg.minGapMinutes,
+    cfg.quietStartMinutes,
+    cfg.quietEndMinutes,
+).hashCode()
+
+internal fun presenceMinGapMillis(cfg: PresenceConfig): Long = cfg.minGapMinutes.coerceIn(0, 10_080) * 60_000L
+
+internal fun screenshotDailyLimit(cfg: PresenceConfig): Int = cfg.screenshotDailyMax.coerceIn(0, 1000)
 
 internal fun drawTarget(cfg: PresenceConfig, random: SecureRandom): Int {
-    val min = cfg.dailyMin.coerceIn(1, 5)
-    return min + random.nextInt(cfg.dailyMax.coerceIn(min, 5) - min + 1)
+    val min = cfg.dailyMin.coerceIn(0, 1000)
+    val max = cfg.dailyMax.coerceIn(min, 1000)
+    return min + random.nextInt(max - min + 1)
 }
 
 internal fun isQuiet(cfg: PresenceConfig, minute: Int): Boolean {
@@ -38,27 +49,108 @@ internal fun isQuiet(cfg: PresenceConfig, minute: Int): Boolean {
     }
 }
 
-/** Only wall-clock minutes in the requested local day; insufficient space means fewer slots. */
-internal fun generateSlots(cfg: PresenceConfig, day: LocalDate, target: Int, random: SecureRandom): List<Long> {
-    val start = cfg.activeStartMinutes.coerceIn(0, 1439)
-    val end = cfg.activeEndMinutes.coerceIn(0, 1439)
-    if (start >= end || target <= 0) return emptyList()
+/** Available instant ranges in a local calendar day, excluding the quiet interval. */
+internal fun availableWindows(cfg: PresenceConfig, day: LocalDate): List<LongRange> {
     val zone = ZoneId.systemDefault()
-    val candidates = (start until end).filterNot { isQuiet(cfg, it) }.map {
-        day.atStartOfDay().plusMinutes(it.toLong()).atZone(zone).toInstant().toEpochMilli()
-    }.distinct().toMutableList()
-    // Fisher-Yates with fresh SecureRandom, never a fixed seed or deterministic fallback.
-    for (i in candidates.lastIndex downTo 1) {
-        val j = random.nextInt(i + 1)
-        val value = candidates[i]; candidates[i] = candidates[j]; candidates[j] = value
+    val dayStart = day.atStartOfDay(zone).toInstant().toEpochMilli()
+    val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    // Walk real minutes so skipped/repeated wall-clock hours follow the same isQuiet gate.
+    return buildList {
+        var windowStart: Long? = null
+        var at = dayStart
+        while (at < dayEnd) {
+            val local = Instant.ofEpochMilli(at).atZone(zone)
+            if (!isQuiet(cfg, local.hour * 60 + local.minute)) {
+                if (windowStart == null) windowStart = at
+            } else {
+                windowStart?.let { add(it until at) }
+                windowStart = null
+            }
+            at += 60_000L
+        }
+        windowStart?.let { add(it until dayEnd) }
     }
-    val gap = cfg.minGapMinutes.coerceIn(0, 1439) * 60_000L
-    val result = mutableListOf<Long>()
-    for (time in candidates) {
-        if (result.all { kotlin.math.abs(time - it) >= gap }) result += time
-        if (result.size >= target.coerceIn(1, 5)) break
+}
+
+internal fun offsetToTime(windows: List<LongRange>, offset: Long): Long {
+    var remaining = offset.coerceAtLeast(0)
+    for (window in windows) {
+        val length = window.last - window.first + 1
+        if (remaining < length) return window.first + remaining
+        remaining -= length
     }
-    return result.sorted()
+    return windows.last().last
+}
+
+/** Draws up to [target] points across all non-quiet windows; impossible gaps produce fewer slots. */
+internal fun generateSlots(cfg: PresenceConfig, day: LocalDate, target: Int, random: SecureRandom): List<Long> {
+    val count = target.coerceIn(0, 1000)
+    if (count == 0) return emptyList()
+    val windows = availableWindows(cfg, day)
+    if (windows.isEmpty()) return emptyList()
+    val total = windows.sumOf { it.last - it.first + 1 }
+    if (total <= 0) return emptyList()
+    val segment = total / count
+    if (segment <= 0) return emptyList()
+    val gap = presenceMinGapMillis(cfg)
+
+    repeat(32) {
+        val points = (0 until count).map { index ->
+            val start = index * segment
+            val width = if (index == count - 1) total - start else segment
+            offsetToTime(windows, start + random.nextInt(width.toInt()).toLong())
+        }.sorted()
+        if (gap == 0L || points.zipWithNext().all { (first, second) -> second - first >= gap }) return points
+    }
+
+    // If the requested count and gap cannot fit in the equal segments, find a randomized safe subset.
+    val points = mutableListOf<Long>()
+    var nextAllowed = Long.MIN_VALUE
+    for (window in windows) {
+        if (points.size >= count) break
+        val first = maxOf(window.first, nextAllowed)
+        if (first > window.last) continue
+        val maxShift = minOf(window.last - first, gap.coerceAtLeast(1L) - 1L)
+        var candidate = first + random.nextInt((maxShift + 1).toInt()).toLong()
+        while (candidate <= window.last && points.size < count) {
+            points += candidate
+            nextAllowed = candidate + gap.coerceAtLeast(1L)
+            candidate = nextAllowed
+        }
+    }
+    return points
+}
+
+internal fun shouldTriggerSlot(random: SecureRandom, probability: Int): Boolean = when (probability.coerceIn(0, 100)) {
+    0 -> false
+    100 -> true
+    else -> random.nextInt(100) < probability.coerceIn(0, 100)
+}
+
+/** Returns the next check time; deferred slots wait for five continuous unlocked minutes. */
+internal fun nextPlannedSlotAt(
+    state: PresenceRuntimeState,
+    screen: PresenceScreenState.Screen,
+    screenOnSince: Long,
+    now: Long,
+): Long? {
+    if (state.nightSleeping || state.used >= state.dailyTarget || state.consumed >= state.slots.size) return null
+    if (state.deferredSlotAt > 0) {
+        if (screen != PresenceScreenState.Screen.IN_USE) return null
+        val awakeSince = screenOnSince.takeIf { it in 1..now } ?: return null
+        return maxOf(state.deferredSlotAt, awakeSince + 5 * 60_000L)
+    }
+    return state.slots[state.consumed]
+}
+
+internal fun earliestAvailableMinute(cfg: PresenceConfig): Int {
+    val start = cfg.quietStartMinutes.coerceIn(0, 1439)
+    val end = cfg.quietEndMinutes.coerceIn(0, 1439)
+    return when {
+        start == end -> 0
+        start < end -> if (start == 0) end else 0
+        else -> end
+    }
 }
 
 /** Idempotent by local day and the scheduling-only fingerprint; forcing never redraws today's quota. */
@@ -76,14 +168,16 @@ internal fun replanPresence(
     if (!dayChanged && !changed && !force) return latest
     val target = if (dayChanged || changed) drawTarget(cfg, random) else latest.dailyTarget
     val used = if (dayChanged) 0 else latest.used
+    val remaining = (target - used).coerceAtLeast(0)
     val slots = generateSlots(cfg, date, target, random)
         .filter { it > now + 60_000 }
-        .filter { latest.lastSpokeAt <= 0 || it - latest.lastSpokeAt >= cfg.minGapMinutes.coerceIn(0, 1439) * 60_000L }
-        .take((target - used).coerceAtLeast(0))
+        .filter { latest.lastSpokeAt <= 0 || it - latest.lastSpokeAt >= presenceMinGapMillis(cfg) }
+        .take(remaining)
     return latest.copy(
         day = date.toString(), configHash = hash, dailyTarget = target, slots = slots,
         consumed = 0, used = used, screenshotUsed = if (dayChanged) 0 else latest.screenshotUsed,
         lastMediaKey = if (dayChanged) "" else latest.lastMediaKey,
+        deferredSlotAt = 0,
     )
 }
 
@@ -123,30 +217,37 @@ object CharacterPresenceScheduler : KoinComponent {
                     alarms.cancel(alarmIntent(context, true))
                     wm.cancelUniqueWork("character_presence_reschedule")
                 } else {
-                    val minute = (enabled.minOf { it.presence.activeStartMinutes.coerceIn(0, 1439) } - 5).coerceIn(1, 1439)
+                    val minute = (enabled.minOf { earliestAvailableMinute(it.presence) } - 5).coerceIn(1, 1439)
                     val rollover = LocalDate.now().plusDays(1).atStartOfDay().plusMinutes(minute.toLong())
                         .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     setAlarm(context, rollover, alarmIntent(context, true))
                 }
+                val now = System.currentTimeMillis()
+                val screen = PresenceScreenState.current(context)
+                val screenOnSince = PresenceScreenState.screenOnSince(context)
                 val pending = enabled.map { it to PresenceRuntimeStore.load(context, it.id) }.filter { (_, state) ->
                     !state.nightSleeping && state.used < state.dailyTarget && state.consumed < state.slots.size
                 }
-                val minAt = pending.minOfOrNull { (_, state) -> state.slots[state.consumed] }
+                val minAt = pending.minOfOrNull { (_, state) ->
+                    nextPlannedSlotAt(state, screen, screenOnSince, now) ?: Long.MAX_VALUE
+                }?.takeIf { it != Long.MAX_VALUE }
+                val nightStart = LocalDate.now().atTime(22, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val nightAt = nextNightCheckAt(
+                    pending.map { it.first.presence }, screen,
+                    PresenceScreenState.lastOffAt(context), nightStart, now,
+                )
+                if (nightAt == null) {
+                    alarms.cancel(nightIntent(context))
+                    wm.cancelUniqueWork("character_presence_night")
+                } else {
+                    setAlarm(context, nightAt, nightIntent(context))
+                }
                 if (minAt == null) {
                     alarms.cancel(alarmIntent(context))
-                    alarms.cancel(nightIntent(context))
-                    listOf(DISPATCH, "character_presence_signal", "character_presence_night").forEach(wm::cancelUniqueWork)
+                    listOf(DISPATCH, "character_presence_signal").forEach(wm::cancelUniqueWork)
                     prefs.edit().remove("fallback_at").apply()
                 } else {
                     setAlarm(context, minAt, alarmIntent(context))
-                    val now = System.currentTimeMillis()
-                    val nightStart = LocalDate.now().atTime(22, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    val nightAt = nextNightCheckAt(
-                        pending.map { it.first.presence }, PresenceScreenState.current(context),
-                        PresenceScreenState.lastOffAt(context), nightStart, now,
-                    )
-                    if (nightAt == null) alarms.cancel(nightIntent(context))
-                    else setAlarm(context, nightAt, nightIntent(context))
                     val fallbackAt = minAt + 120_000
                     if (prefs.getLong("fallback_at", -1) != fallbackAt) {
                         wm.enqueueUniqueWork(DISPATCH, ExistingWorkPolicy.REPLACE,

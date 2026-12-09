@@ -1,3 +1,30 @@
+# 2026-12-09：角色感知参数与调度调整（源码增量）
+
+基线为干净 HEAD `4abcc12ec864c5dca6d0e9938c70b6aa6a1e3f0b`，实际源码沿用维护者当前 `3.3.4-work.3 / 216`、DB34。依维护者既有约定，版号、APK/源码 ZIP 和上传继续由桌面菜单处理。本批只改源码、App JVM、三语与说明；无 Play/Lint/assemble/AAB/ZIP、提交、推送、tag 或设备/真实模型操作。
+
+## 本批实现
+
+- 次数和截图上限 0～1000，间隔 0～10080 分钟；数值输入可处理粘贴、空值和溢出，静默钳制并保持最少不大于最多。
+- 新增默认 100 的命中概率，全部主动入口在条件检查后、原子配额认领前只判断一次；0 不主动、100 条件满足即尝试，未命中不占 used。概率不改变排期指纹和已抽到的每日目标。
+- 删除活跃时段 UI/运行时读取但保留字段与文案；按本地全天减免打扰生成随机时刻，覆盖跨天、分段和夏令时，无法同时容纳次数与最小间隔时保留安全子集。
+- 息屏/锁屏时原子核对并暂缓 slot，consumed/used 不变；解锁连续 5 分钟后再消费，重复派发不重复，其他主动入口不提前越过等待。进入夜间休眠、跨日/改配置/系统时间强制重排时清旧延迟。亮屏仅重设闹钟，不重抽当天排期；延迟等待仍保留必要的夜间检查链。
+- 应用列表全选合并最新配置，全不选清当前白名单或停用全部内置敏感项并清自定义项；三语各 +2、总数 2944。独立工具原契约保持，只扩展本包指定的截图每日上限。
+- v8 原子认领、冷却、同日回滚、取消和数据库三态提交保持；工作/群组/脉搏路径及签名/身份图标/依赖/个人菜单保持。
+
+## 本批验证
+
+最终命令：`./gradlew :app:compileGithubDebugKotlin :app:testGithubDebugUnitTest spotlessCheck --no-daemon --console=plain`，**BUILD SUCCESSFUL，5 分 22 秒，249 项任务（20 executed、229 up-to-date）**。本次 GitHub Debug 产品编译和完整 App JVM 实际执行；未运行 Play、Lint、assemble 或 AI 独立 JVM 任务，未把前批 AI 报告计入本批。
+
+- App GitHub Debug：**182 套件 / 1271 项，1270 通过、1 跳过，0 失败/错误**。唯一跳过仍为 `DeepSeekImporterTest` 缺少既有真实归档样本。
+- 本批净增 16 项：核心 5、调度 9、数值输入 1、截图上限 1。对应四套件本次合计 53 项全部通过；原 v8 配额/冷却/取消与数据库提交测试包含于完整 App JVM 中。
+- SpotlessCheck 与 `git diff --check` 通过；三语各 2944 个唯一 key、各净增 2、无重名，key 集合和格式占位符一致。三个角色 receiver 仍 `exported=false`，旧活跃时段在产品运行时/调度/UI 无读取。
+- 115 个保护文件与 HEAD 逐字节一致，包含脉搏路径、宏、会话/数据库/请求装配、图标、构建/依赖与 Phone Use；DB34、签名/版号读取保持。HEAD 与 Git index 未改变，未提交/推送。个人构建菜单未操作。
+- 编译保留既有 `WorkspaceBackupTest` 可空 File 访问警告，以及 Gradle 的既有文件监听提示；最终命令成功。
+
+证据目录 `artifacts/presence-schedule-20261209-09bzql8n/`：`format.log`、`verification.log`、`test-summary.json`、独立 JUnit XML、`static-verification.json`、文件行数清单及 tracked/new-files 回滚补丁。实现细节、与任务包示例的取舍及 V1～V14 真机待验见 `docs/character-presence-scheduling-20261209.md`。下方均为前批结果，不作为本批成功证据。
+
+---
+
 # 2026-12-09：角色感知独立工具、高级选项与自主轮通知（源码增量）
 
 本批基于干净 HEAD `b2520e94594f8211410430c0eec0d8ed6318fab2` 完成任务包的三项增量。实际版本基线沿用维护者当前源码，由个人菜单负责后续版号与构建；DB34、依赖、签名、身份图标、工作/群组/脉搏原生成行为保持。

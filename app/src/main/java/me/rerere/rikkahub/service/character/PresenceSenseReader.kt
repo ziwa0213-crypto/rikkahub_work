@@ -121,7 +121,7 @@ internal class PresenceSenseReader(
         return screenshotMutex.withLock {
             source.ensureScreenshotDay()
             if (source.config(id) != cfg) return@withLock presenceUnavailable("settings_changed")
-            if (source.screenshotUsed(id) >= cfg.screenshotDailyMax.coerceIn(0, 5)) return@withLock presenceUnavailable("daily_limit")
+            if (source.screenshotUsed(id) >= screenshotDailyLimit(cfg)) return@withLock presenceUnavailable("daily_limit")
             if (!source.screenshotAvailable()) return@withLock presenceUnavailable("no_accessibility")
             fun screenAllowed() = source.foregroundPackage() == pkg && source.screen() == "in_use" && !source.sensitive(cfg, pkg)
             if (!screenAllowed()) return@withLock presenceUnavailable("screen_changed")
