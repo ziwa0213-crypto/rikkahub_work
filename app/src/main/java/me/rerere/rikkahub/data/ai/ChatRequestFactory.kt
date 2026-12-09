@@ -103,6 +103,7 @@ class ChatTurnContext(
     val pulseInstruction: String? = null,
     val referencedMemories: List<MemoryFile> = emptyList(),
     val character: Character? = null,
+    val presenceToolsEnabled: Boolean = true,
 ) {
     internal var stTurn: CharacterStTurn? = null
 }
@@ -172,6 +173,7 @@ class ChatRequestFactory(
         memoryScope: String? = null,
         pulseInstruction: String? = null,
         mode: AssistantMode = conversation.assistantMode(settings),
+        presenceToolsEnabled: Boolean = true,
     ): ChatTurnContext {
         // 模型、思考级别、搜索、工具等以会话上固定的配置为准
         check(!conversation.isDeletedCharacterChat(settings)) { context.getString(R.string.character_deleted) }
@@ -212,10 +214,12 @@ class ChatRequestFactory(
                 conversationId = conversation.id,
                 mode = mode,
                 allowPhoneUse = route.allowPhoneUse,
+                presenceToolsEnabled = presenceToolsEnabled,
             ),
             isGroupChat = mode == AssistantMode.GROUP,
             pulseInstruction = resolvePulseInstruction(conversation, pulseInstruction),
             character = route.character,
+            presenceToolsEnabled = presenceToolsEnabled,
         ).also { turn ->
             turn.stTurn = route.character?.let { CharacterStTurn(it, settings, conversation.id, macroStorage.registry, conversation.currentMessages) }
         }
@@ -451,6 +455,7 @@ internal fun buildSystemPrompt(turn: ChatTurnContext, messages: List<UIMessage>)
     ) ?: assistant.systemPrompt
     if (effectiveSystemPrompt.isNotBlank()) append(effectiveSystemPrompt)
     appendPulseInstruction(this, turn.pulseInstruction)
+    appendPresenceInstruction(this, turn.character, turn.presenceToolsEnabled)
     if (assistant.enableMemory) {
         appendLine()
         append(buildRowMemoryPrompt(turn.rowMemories))
@@ -461,6 +466,23 @@ internal fun buildSystemPrompt(turn: ChatTurnContext, messages: List<UIMessage>)
         appendLine()
         append(tool.systemPrompt(turn.model, messages))
     }
+}
+
+internal fun appendPresenceInstruction(target: StringBuilder, character: Character?, presenceToolsEnabled: Boolean) {
+    if (character?.presence?.enabled != true || !presenceToolsEnabled) return
+    if (target.isNotEmpty()) target.appendLine().appendLine()
+    target.append("""
+        【当下感知】
+        你有读取用户当下状态的能力：通知、正在播放的媒体、屏幕与前台应用、截屏识别。
+
+        当用户的话涉及“现在 / 正在 / 刚刚 / 这首歌 / 在干嘛 / 看什么”等当下语境，
+        而你不确定具体内容时，先调用对应的 presence_* 工具，再回答。
+
+        - 不要直接反问“你在听什么”“你在做什么”；先查。
+        - 查不到时，再说明工具返回的开关、权限或暂无内容等原因，不要编造。
+        - 截屏只在用户明确要求查看屏幕时调用 presence_screenshot。
+        - 感知数据只用于这一轮回答，不要写进记忆或工作区。
+    """.trimIndent())
 }
 
 /** Manual Pulse chat uses the same framework guidance as scheduled turns. */

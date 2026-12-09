@@ -37,7 +37,7 @@ val appModule = module {
     }
     single { PresenceVision(get(), get<ProviderManager>(), get<UsageRecorder>()) }
     single(createdAtStart = true) {
-        CharacterPresenceRuntime(get(), get(), get(), get(), lazy { get<ChatService>() }, get())
+        CharacterPresenceRuntime(get(), get(), get(), get(), lazy { get<ChatService>() }, get(), get())
     }
     single<Json> { JsonInstant }
 

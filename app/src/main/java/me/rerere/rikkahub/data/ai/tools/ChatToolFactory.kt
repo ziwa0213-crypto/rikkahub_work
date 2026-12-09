@@ -46,8 +46,8 @@ internal fun shouldOfferPhoneUse(allowedByMode: Boolean, model: Model, providers
 internal fun shouldOfferCharacterStyleNote(mode: AssistantMode, assistantId: Uuid, settings: Settings): Boolean =
     mode == AssistantMode.ROLE && settings.characters.any { it.id == assistantId }
 
-internal fun shouldOfferPresenceTool(mode: AssistantMode, assistantId: Uuid, settings: Settings): Boolean =
-    mode == AssistantMode.ROLE && settings.findCharacter(assistantId)?.presence?.enabled == true
+internal fun shouldOfferPresenceTool(mode: AssistantMode, assistantId: Uuid, settings: Settings, presenceToolsEnabled: Boolean = true): Boolean =
+    presenceToolsEnabled && mode == AssistantMode.ROLE && settings.findCharacter(assistantId)?.presence?.enabled == true
 
 class InvalidMcpServerNamesException(val names: List<String>) :
     IllegalStateException("Invalid MCP server names: ${names.joinToString(", ")}")
@@ -75,6 +75,7 @@ class ChatToolFactory(
         conversationId: Uuid? = null,
         allowPhoneUse: Boolean = true,
         mode: AssistantMode = AssistantMode.WORK,
+        presenceToolsEnabled: Boolean = true,
     ): List<Tool> {
         val workspaceTools = createWorkspaceToolsIfReady(
             assistant.workspaceId?.toString(),
@@ -91,8 +92,8 @@ class ChatToolFactory(
             if (shouldOfferCharacterStyleNote(mode, assistant.id, settings)) {
                 add(me.rerere.rikkahub.data.ai.tools.local.buildCharacterStyleNoteTool(assistant.id, settingsStore))
             }
-            if (shouldOfferPresenceTool(mode, assistant.id, settings)) {
-                add(me.rerere.rikkahub.data.ai.tools.local.buildPresenceNowTool(assistant.id, context, settingsStore))
+            if (shouldOfferPresenceTool(mode, assistant.id, settings, presenceToolsEnabled)) {
+                addAll(me.rerere.rikkahub.data.ai.tools.local.buildPresenceTools(assistant.id))
             }
             if (assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID) {
                 if (settings.pulse.enableSelfPromptEdit) {

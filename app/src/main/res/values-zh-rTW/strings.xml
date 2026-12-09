@@ -2952,4 +2952,6 @@
   <string name="character_presence_selected">已選擇 %1$d 個應用</string>
   <string name="character_presence_test_now">立即測試（僅限 Debug）</string>
   <string name="character_presence_replan_note">修改次數或時段後，當天立即按新設定重新排程；已經說過的次數不會退回。</string>
+  <string name="character_advanced_options">進階選項</string>
+  <string name="character_local_tools_desc">日曆、剪貼簿、螢幕時間等裝置工具</string>
 </resources>

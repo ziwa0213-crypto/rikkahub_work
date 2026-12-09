@@ -22,6 +22,7 @@ sealed class AppEvent {
         val contentPreview: String?,
         val outcome: GenerationOutcome = GenerationOutcome.SUCCESS,
         val failureMessage: String? = null,
+        val presenceCharacterId: Uuid? = null,
     ) : AppEvent()
 }
 

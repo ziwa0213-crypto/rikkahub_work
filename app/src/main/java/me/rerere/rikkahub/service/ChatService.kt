@@ -581,7 +581,7 @@ class ChatService(
                     return@launchGenerationJob
                 }
                 val currentSettings = settingsStore.awaitLoaded()
-                val turn = requestFactory.createContext(currentSettings, conversation, mode = AssistantMode.ROLE)
+                val turn = requestFactory.createContext(currentSettings, conversation, mode = AssistantMode.ROLE, presenceToolsEnabled = false)
                 val input = conversation.currentMessages + UIMessage.user(instruction).copy(isSynthetic = true)
                 val (request, hooks) = requestFactory.createAgent(turn, input, session.processingStatus)
                 var response: UIMessage? = null

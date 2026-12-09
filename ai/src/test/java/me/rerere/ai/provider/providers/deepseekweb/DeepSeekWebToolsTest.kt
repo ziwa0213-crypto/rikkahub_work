@@ -3,8 +3,8 @@ package me.rerere.ai.provider.providers.deepseekweb
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,6 +26,11 @@ class DeepSeekWebToolsTest {
                 "ask_user",
                 "text_to_speech",
                 "clipboard_tool",
+                "presence_now",
+                "presence_notifications",
+                "presence_media",
+                "presence_screen",
+                "presence_screenshot",
             ),
             DeepSeekWebTools.allowedNames,
         )
@@ -39,27 +44,89 @@ class DeepSeekWebToolsTest {
 
     @Test
     fun allowsReadOnlyCallsAndRejectsWrites() {
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"calendar_query","arguments":{}}""").result is DeepSeekWebToolProtocol.Result.Allowed)
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"workspace_read_file","arguments":{"path":"a.txt"}}""").result is DeepSeekWebToolProtocol.Result.Allowed)
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"memory_read","arguments":{"path":["/profile.md"]}}""").result is DeepSeekWebToolProtocol.Result.Allowed)
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"memory_list","arguments":{}}""").result is DeepSeekWebToolProtocol.Result.Allowed)
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"clipboard_tool","arguments":{"action":"read"}}""").result is DeepSeekWebToolProtocol.Result.Allowed)
-
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"calendar_create","arguments":{}}""").result is DeepSeekWebToolProtocol.Result.Blocked)
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"calendar_delete","arguments":{}}""").result is DeepSeekWebToolProtocol.Result.Blocked)
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"memory_tool","arguments":{"action":"create"}}""").result is DeepSeekWebToolProtocol.Result.Blocked)
-        for (name in listOf("memory_write", "memory_append", "memory_str_replace", "memory_delete")) {
-            assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"$name","arguments":{}}""").result is DeepSeekWebToolProtocol.Result.Blocked)
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"calendar_query","arguments":{}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Allowed
+        )
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"workspace_read_file","arguments":{"path":"a.txt"}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Allowed
+        )
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"memory_read","arguments":{"path":["/profile.md"]}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Allowed
+        )
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"memory_list","arguments":{}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Allowed
+        )
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"clipboard_tool","arguments":{"action":"read"}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Allowed
+        )
+        for (name in listOf(
+            "presence_now",
+            "presence_notifications",
+            "presence_media",
+            "presence_screen",
+            "presence_screenshot"
+        )) {
+            assertTrue(
+                name,
+                DeepSeekWebToolProtocol.parse(
+                    """{"tool":"$name","arguments":{}}"""
+                ).result is DeepSeekWebToolProtocol.Result.Allowed
+            )
         }
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"clipboard_tool","arguments":{"action":"write"}}""").result is DeepSeekWebToolProtocol.Result.Blocked)
+
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"calendar_create","arguments":{}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Blocked
+        )
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"calendar_delete","arguments":{}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Blocked
+        )
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"memory_tool","arguments":{"action":"create"}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Blocked
+        )
+        for (name in listOf("memory_write", "memory_append", "memory_str_replace", "memory_delete")) {
+            assertTrue(
+                DeepSeekWebToolProtocol.parse(
+                    """{"tool":"$name","arguments":{}}"""
+                ).result is DeepSeekWebToolProtocol.Result.Blocked
+            )
+        }
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"clipboard_tool","arguments":{"action":"write"}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Blocked
+        )
     }
 
     @Test
     fun rejectsNonObjectArgumentsWithoutJsonTypeException() {
         val result = DeepSeekWebToolProtocol.parse("""{"tool":"calendar_query","arguments":[]}""").result
         assertTrue(result is DeepSeekWebToolProtocol.Result.Invalid)
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":"clipboard_tool","arguments":{"action":[]}}""").result is DeepSeekWebToolProtocol.Result.Blocked)
-        assertTrue(DeepSeekWebToolProtocol.parse("""{"tool":[],"arguments":{}}""").result is DeepSeekWebToolProtocol.Result.Invalid)
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"clipboard_tool","arguments":{"action":[]}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Blocked
+        )
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":[],"arguments":{}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Invalid
+        )
     }
 
     @Test
@@ -80,9 +147,19 @@ class DeepSeekWebToolsTest {
     @Test
     fun returnsReadOnlyToolResultsButNotBlockedOutputOrInvocationJson() {
         val prompt = DeepSeekWebTools.prompt(listOf(UIMessage.assistant("").copy(parts = listOf(
-            UIMessagePart.Tool("read", "workspace_read_file", """{"path":"/workspace/a.txt"}""", listOf(UIMessagePart.Text("read-result"))),
+            UIMessagePart.Tool(
+                "read",
+                "workspace_read_file",
+                """{"path":"/workspace/a.txt"}""",
+                listOf(UIMessagePart.Text("read-result"))
+            ),
             UIMessagePart.Tool("write", "workspace_write_file", "{}", listOf(UIMessagePart.Text("blocked-output"))),
-            UIMessagePart.Tool("clipboard", "clipboard_tool", """{"action":"write"}""", listOf(UIMessagePart.Text("clipboard-write-output"))),
+            UIMessagePart.Tool(
+                "clipboard",
+                "clipboard_tool",
+                """{"action":"write"}""",
+                listOf(UIMessagePart.Text("clipboard-write-output"))
+            ),
         ))), emptyList(), model)
         assertTrue(prompt.contains("工具返回结果：\nread-result"))
         assertFalse(prompt.contains("blocked-output"))

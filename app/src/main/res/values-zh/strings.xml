@@ -2953,4 +2953,6 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="character_presence_selected">已选择 %1$d 个应用</string>
   <string name="character_presence_test_now">现在试一次（仅 Debug）</string>
   <string name="character_presence_replan_note">修改次数或时段后，当天立即按新设置重排；已经说过的次数不会退回来。</string>
+  <string name="character_advanced_options">高级选项</string>
+  <string name="character_local_tools_desc">日历、剪贴板、屏幕时间等设备工具</string>
 </resources>

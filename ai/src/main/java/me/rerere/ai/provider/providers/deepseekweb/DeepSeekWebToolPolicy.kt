@@ -11,15 +11,25 @@ object DeepSeekWebToolPolicy {
         "calendar_query", "get_time_info", "get_screen_time",
         "recent_chats", "conversation_search", "ask_user", "text_to_speech",
         "search_web", "scrape_web", "clipboard_tool", "workspace_read_file", "memory_read", "memory_list",
+        "presence_now", "presence_notifications", "presence_media", "presence_screen", "presence_screenshot",
     )
 
     private val memoryWriteNames = setOf(
-        "memory_tool", "memory_write", "memory_append", "memory_str_replace", "memory_delete",
+        "memory_tool",
+        "memory_write",
+        "memory_append",
+        "memory_str_replace",
+        "memory_delete",
     )
     private val workspaceWriteNames = setOf("workspace_write_file", "workspace_edit_file")
     private val blockedNames = setOf(
-        "calendar_create", "calendar_delete", "workspace_write_file", "workspace_edit_file",
-        "workspace_shell", "eval_javascript", "use_skill",
+        "calendar_create",
+        "calendar_delete",
+        "workspace_write_file",
+        "workspace_edit_file",
+        "workspace_shell",
+        "eval_javascript",
+        "use_skill",
     ) + memoryWriteNames
 
     fun allowedNames(unlock: DeepSeekWebUnlock = DeepSeekWebUnlock.DISABLED): Set<String> {

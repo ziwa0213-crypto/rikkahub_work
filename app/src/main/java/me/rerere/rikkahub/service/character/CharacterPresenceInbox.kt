@@ -26,9 +26,9 @@ object CharacterPresenceInbox {
         queue.addLast(item.copy(app = PresenceText.clean(item.app, 40), title = PresenceText.clean(item.title, 40), text = PresenceText.clean(item.text, 80)))
         synchronize(characters)
     }
-    @Synchronized fun snapshot(cfg: PresenceConfig): List<CharacterNotification> {
+    @Synchronized fun snapshot(cfg: PresenceConfig, limit: Int = 5): List<CharacterNotification> {
         if (!cfg.enabled || !cfg.notificationEnabled) return emptyList()
         val cutoff = System.currentTimeMillis() - cfg.notificationRetentionHours.coerceIn(1, 72) * 3_600_000L
-        return queue.filter { it.at >= cutoff && it.packageName in cfg.notificationWhitelist }.takeLast(5)
+        return queue.filter { it.at >= cutoff && it.packageName in cfg.notificationWhitelist }.takeLast(limit.coerceIn(1, 10))
     }
 }

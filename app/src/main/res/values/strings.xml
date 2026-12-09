@@ -2951,4 +2951,6 @@ Modified: %2$s</string>
   <string name="character_presence_selected">%1$d apps selected</string>
   <string name="character_presence_test_now">Try speaking now (Debug only)</string>
   <string name="character_presence_replan_note">Changing the frequency or time periods replans the rest of today immediately. Attempts already used are not refunded.</string>
+  <string name="character_advanced_options">Advanced options</string>
+  <string name="character_local_tools_desc">Calendar, clipboard, screen time and other device tools</string>
 </resources>

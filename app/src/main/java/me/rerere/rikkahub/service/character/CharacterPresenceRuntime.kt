@@ -1,6 +1,5 @@
 package me.rerere.rikkahub.service.character
 
-import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.media.MediaMetadata
@@ -9,9 +8,6 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
-import androidx.core.app.NotificationCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -19,19 +15,17 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.BuildConfig
-import me.rerere.rikkahub.CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.model.Character
+import me.rerere.rikkahub.data.model.PresenceConfig
 import me.rerere.rikkahub.data.model.findCharacter
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.pulse.PulseNotificationListenerService
-import me.rerere.rikkahub.conversationIntent
-import me.rerere.rikkahub.utils.sendNotification
 import java.security.SecureRandom
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import kotlin.uuid.Uuid
 
 @OptIn(FlowPreview::class)
@@ -42,16 +36,42 @@ class CharacterPresenceRuntime(
     private val conversations: ConversationRepository,
     private val chat: Lazy<ChatService>,
     private val vision: PresenceVision,
+    private val eventBus: AppEventBus,
 ) {
     private val mutex = Mutex()
     private val random = SecureRandom()
     private val jobs = mutableMapOf<Uuid, Job>()
     private var morningJob: Job? = null
     private var screenJob: Job? = null
-    private val visionMutex = Mutex()
     private val controllers = mutableMapOf<MediaController, MediaController.Callback>()
     private var mediaListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
     private var lastMediaKey: String? = null
+    private val senseReader = PresenceSenseReader(object : PresenceSenseSource {
+        override suspend fun config(id: Uuid) = settingsStore.awaitLoaded().findCharacter(id)?.presence
+        override fun foregroundPackage() = PresenceForegroundProbe.current(context)
+        override fun sensitive(config: PresenceConfig, packageName: String?) = SensitiveAppPolicy.isSensitive(context, config, packageName)
+        override fun screen() = PresenceScreenState.current(context).name.lowercase()
+        override fun foregroundPermission() = PresenceForegroundProbe.hasPermission(context)
+        override fun appLabel(packageName: String): String = try {
+            context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(packageName, 0)).toString()
+        } catch (error: CancellationException) { throw error }
+        catch (_: Exception) { packageName }
+        override fun notifications(config: PresenceConfig, limit: Int) = CharacterPresenceInbox.snapshot(config, limit)
+        override fun media() = PresenceMediaProbe.current(context)
+        override suspend fun lastChatAt(id: Uuid) = conversations.getRecentConversations(id, 1).firstOrNull()?.updateAt?.toEpochMilli()
+        override fun sampleScreenshot() = shouldCapture(random)
+        override suspend fun ensureScreenshotDay() = CharacterPresenceScheduler.ensureCurrentDay(context)
+        override fun screenshotUsed(id: Uuid) = PresenceRuntimeStore.load(context, id).screenshotUsed
+        override fun screenshotAvailable() = vision.isAvailable()
+        override fun recordScreenshot(id: Uuid) {
+            PresenceRuntimeStore.update(context, id) { it.copy(screenshotUsed = it.screenshotUsed + 1) }
+        }
+        override suspend fun screenshot(id: Uuid, config: PresenceConfig, maxChars: Int, explicit: Boolean, onCaptured: suspend () -> Boolean): String? {
+            val settings = settingsStore.awaitLoaded()
+            if (settings.findCharacter(id)?.presence != config) return null
+            return vision.describe(settings, maxChars, explicit, onCaptured)
+        }
+    })
 
     init {
         CharacterPresenceInbox.settingsProvider = { settingsStore }
@@ -174,7 +194,8 @@ class CharacterPresenceRuntime(
             if (latestConfig != char.presence || PresenceScreenState.current(context) != PresenceScreenState.Screen.IN_USE ||
                 SensitiveAppPolicy.isSensitive(context, char.presence)) return true
             val conversationId = recent?.id ?: Uuid.random()
-            when (val result = chat.value.runCharacterPresenceTurn(conversationId, char.id, instruction)) {
+            val result = chat.value.runCharacterPresenceTurn(conversationId, char.id, instruction)
+            when (result) {
                 is SpeakResult.Committed -> {
                     settled = true
                     // Settle before nonessential work, including cancellation of the dispatching worker.
@@ -189,10 +210,12 @@ class CharacterPresenceRuntime(
                         } catch (error: CancellationException) { throw error }
                         catch (_: Exception) { /* Quota is already committed. */ }
                     }
-                    result.response?.let { response -> launchTask { notifyIfBackground(char, conversationId, response.toText()) } }
                 }
                 SpeakResult.Unknown -> settled = true
                 SpeakResult.NotCommitted -> Unit
+            }
+            presenceCompletionEvent(result, char.id, conversationId, char.name)?.let { event ->
+                launchTask { eventBus.emit(event) }
             }
         } catch (error: CancellationException) {
             throw error
@@ -205,45 +228,10 @@ class CharacterPresenceRuntime(
         return true
     }
 
-    suspend fun sense(id: Uuid): JsonObject {
-        val settings = settingsStore.awaitLoaded()
-        val char = settings.findCharacter(id)
-        if (char?.presence?.enabled != true) return buildJsonObject { put("unavailable", "disabled") }
-        val cfg = char.presence
-        val pkg = PresenceForegroundProbe.current(context)
-        if (SensitiveAppPolicy.isSensitive(context, cfg, pkg)) return buildJsonObject { put("paused", "sensitive_app") }
-        val media = if (cfg.mediaEnabled) PresenceMediaProbe.current(context) else null
-        val notifications = CharacterPresenceInbox.snapshot(cfg)
-        val last = conversations.getRecentConversations(id, 1).firstOrNull()
-        val description = if (cfg.screenshotEnabled && pkg in cfg.screenshotWhitelist &&
-            PresenceScreenState.current(context) == PresenceScreenState.Screen.IN_USE && shouldCapture(random)) {
-            visionMutex.withLock {
-                CharacterPresenceScheduler.ensureCurrentDay(context)
-                val runtime = PresenceRuntimeStore.load(context, id)
-                val latestConfig = settingsStore.awaitLoaded().findCharacter(id)?.presence
-                if (latestConfig != cfg || runtime.screenshotUsed >= cfg.screenshotDailyMax.coerceIn(0, 5) ||
-                    PresenceForegroundProbe.current(context) != pkg || SensitiveAppPolicy.isSensitive(context, cfg)) null
-                else vision.describe(settings) {
-                    PresenceRuntimeStore.update(context, id) { latest -> latest.copy(screenshotUsed = latest.screenshotUsed + 1) }
-                }
-            }
-        } else null
-        // Recheck after a suspending external OCR call; never return content after revocation.
-        val latestCfg = settingsStore.awaitLoaded().findCharacter(id)?.presence
-        if (latestCfg != cfg) return buildJsonObject { put("unavailable", "settings_changed") }
-        if (SensitiveAppPolicy.isSensitive(context, cfg)) return buildJsonObject { put("paused", "sensitive_app") }
-        return buildJsonObject {
-            put("time", java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")))
-            put("screen", PresenceScreenState.current(context).name.lowercase())
-            if (cfg.foregroundDetect && pkg != null) put("foreground_app", PresenceText.clean(pkg, 120))
-            media?.let { put("media", buildJsonObject { put("app", PresenceText.clean(it.packageName, 120)); put("title", it.title); put("artist", it.artist); put("playing", true) }) }
-            if (notifications.isNotEmpty()) put("recent_notifications", buildJsonArray { notifications.forEach { item -> add(buildJsonObject {
-                put("app", item.app); put("title", item.title); put("text", item.text)
-            }) } })
-            last?.let { put("since_last_chat_minutes", ((System.currentTimeMillis() - it.updateAt.toEpochMilli()) / 60_000).coerceAtLeast(0)) }
-            description?.let { put("vision", it) }
-        }
-    }
+    suspend fun sense(id: Uuid): JsonObject = readPresence(id, PresenceRead.NOW)
+
+    internal suspend fun readPresence(id: Uuid, kind: PresenceRead, argument: Int = 0): JsonObject =
+        senseReader.read(id, kind, argument)
 
     private suspend fun checkIdle() {
         for (char in recentCharacters()) {
@@ -356,19 +344,4 @@ class CharacterPresenceRuntime(
         }
     } }
 
-    private suspend fun notifyIfBackground(char: Character, conversationId: Uuid, text: String) {
-        val foreground = withContext(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
-        if (foreground) return
-        val cfg = settingsStore.awaitLoaded().findCharacter(char.id)?.presence ?: return
-        if (!cfg.enabled || SensitiveAppPolicy.isSensitive(context, cfg)) return
-        context.sendNotification(CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID, conversationId.hashCode()) {
-            title = char.name
-            content = PresenceText.clean(text.lineSequence().firstOrNull().orEmpty(), 60)
-            autoCancel = true
-            useDefaults = true
-            category = NotificationCompat.CATEGORY_MESSAGE
-            contentIntent = PendingIntent.getActivity(context, conversationId.hashCode(), conversationIntent(context, conversationId.toString()),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        }
-    }
 }

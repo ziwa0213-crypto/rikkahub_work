@@ -10,6 +10,22 @@ import org.junit.Test
 
 class DeepSeekWebUnlockTest {
     @Test
+    fun presenceReadToolsAreAllowedWithoutUnlockingWrites() {
+        for (name in listOf(
+            "presence_now",
+            "presence_notifications",
+            "presence_media",
+            "presence_screen",
+            "presence_screenshot"
+        )) {
+            assertTrue(name, DeepSeekWebToolPolicy.allows(name, buildJsonObject {}))
+            assertFalse(name, DeepSeekWebToolPolicy.isUnlocked(name))
+        }
+        assertFalse(DeepSeekWebToolPolicy.allows("workspace_write_file", buildJsonObject {}))
+        assertFalse(DeepSeekWebToolPolicy.allows("memory_write", buildJsonObject {}))
+    }
+
+    @Test
     fun disabledUnlockKeepsTheReadOnlySet() {
         val allOn = DeepSeekWebUnlock(
             calendarCreate = true,
@@ -25,10 +41,19 @@ class DeepSeekWebUnlockTest {
         assertEquals(DeepSeekWebToolPolicy.baseAllowedNames, DeepSeekWebToolPolicy.allowedNames())
         assertEquals(DeepSeekWebToolPolicy.baseAllowedNames, DeepSeekWebToolPolicy.allowedNames(allOn))
         for (name in listOf(
-            "calendar_create", "calendar_delete", "memory_tool", "workspace_write_file", "workspace_shell",
-            "eval_javascript", "use_skill", "mcp__server__tool",
+            "calendar_create",
+            "calendar_delete",
+            "memory_tool",
+            "workspace_write_file",
+            "workspace_shell",
+            "eval_javascript",
+            "use_skill",
+            "mcp__server__tool",
         )) {
-            assertFalse("$name must remain locked while the master switch is off", DeepSeekWebToolPolicy.isUnlocked(name, allOn))
+            assertFalse(
+                "$name must remain locked while the master switch is off",
+                DeepSeekWebToolPolicy.isUnlocked(name, allOn)
+            )
         }
         assertFalse(DeepSeekWebToolPolicy.allows("clipboard_tool", buildJsonObject { put("action", "write") }, allOn))
     }
@@ -62,7 +87,9 @@ class DeepSeekWebUnlockTest {
     @Test
     fun mcpUsesPrefixMatching() {
         assertFalse(DeepSeekWebToolPolicy.isUnlocked("mcp__server__tool", DeepSeekWebUnlock(customEnabled = true)))
-        assertTrue(DeepSeekWebToolPolicy.isUnlocked("mcp__server__tool", DeepSeekWebUnlock(customEnabled = true, mcp = true)))
+        assertTrue(
+            DeepSeekWebToolPolicy.isUnlocked("mcp__server__tool", DeepSeekWebUnlock(customEnabled = true, mcp = true))
+        )
     }
 
     @Test
@@ -70,7 +97,9 @@ class DeepSeekWebUnlockTest {
         val args = buildJsonObject { put("action", "write") }
         assertFalse(DeepSeekWebToolPolicy.allows("clipboard_tool", args))
         assertTrue(DeepSeekWebToolPolicy.allows(
-            "clipboard_tool", args, DeepSeekWebUnlock(customEnabled = true, clipboardWrite = true),
+            "clipboard_tool",
+            args,
+            DeepSeekWebUnlock(customEnabled = true, clipboardWrite = true),
         ))
     }
 

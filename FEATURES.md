@@ -1,3 +1,10 @@
+## [角色感知独立工具与高级选项] 2026-12-09（源码增量）
+
+- 普通 ROLE + 感知开启时提供 `presence_now` / `presence_notifications` / `presence_media` / `presence_screen` / `presence_screenshot` 五个 L0_READ 工具。工作/群组/脉搏与角色自主轮不注册；自主轮也不追加普通对话感知引导。DeepSeek 网页工具白名单接入这五项，写入工具策略保持。
+- `PresenceSenseReader` 共用隐私门禁、配置复核、白名单读取与截图串行上限。独立截图跳过概率、成功 OCR 才计截图次数；聚合入口保持原自动采样与保守捕获计数，原聚合字段类型兼容。
+- 角色详情页七 Tab，“高级选项”下集中记忆/感知/本地工具。本地工具新路由直接复用原助手工具组件，通过差量合并保存到最新角色，不改助手页面或嵌套滚动容器。
+- 悬浮窗任务过滤增加临时角色轮；自主轮结果通过完成事件统一发送通知，保留 Committed / NotCommitted / Unknown 结算。具体改动、验证与待设备验收见 `docs/character-presence-tools-20261209.md`。
+
 ## [F024 第三期：角色实时感知与主动发起] 2026-12-08（源码增量）
 
 - 新增 `PresenceConfig`、角色感知工具/设置页和 `service/character` 运行时：通知内存队列、媒体/前台应用读取、敏感应用门禁、可选 OCR 截屏、随机排期、夜间状态、通知与事件触发。

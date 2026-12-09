@@ -130,10 +130,14 @@ class ConversationSessionManager(
     }
 
     fun getConversationJobsForFloating(): Flow<Map<Uuid, Job?>> = sessions.flatMapLatest { current ->
-        if (current.isEmpty()) flowOf(emptyMap()) else combine(current.values.map { session ->
-            combine(session.generationJob, session.state) { job, conversation ->
-                session.id to job.takeUnless { conversation.isPulseChat() }
-            }
-        }) { pairs -> pairs.filter { it.second != null }.toMap() }
+        if (current.isEmpty()) {
+            flowOf(emptyMap())
+        } else {
+            combine(current.values.map { session ->
+                combine(session.generationJob, session.state) { job, conversation ->
+                    session.id to job.takeUnless { conversation.isPulseChat() || session.isTemporaryCharacterTurn }
+                }
+            }) { pairs -> pairs.filter { it.second != null }.toMap() }
+        }
     }
 }

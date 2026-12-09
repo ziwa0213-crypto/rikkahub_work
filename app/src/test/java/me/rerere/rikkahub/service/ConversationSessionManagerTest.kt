@@ -24,6 +24,28 @@ import kotlin.uuid.Uuid
 
 class ConversationSessionManagerTest {
     @Test
+    fun `autonomous character jobs skip floating but stay in full registry and next user job is visible`() = runBlocking {
+        val rig = Rig()
+        try {
+            var floating: Map<Uuid, Job?> = emptyMap()
+            val observer = rig.scope.launch { rig.manager.getConversationJobsForFloating().collect { floating = it } }
+            val session = rig.manager.acquire(Uuid.random())
+            session.initialize(load = { Conversation.ofId(session.id, Uuid.random()) })
+            session.isTemporaryCharacterTurn = true
+            val automatic = rig.scope.launch(start = CoroutineStart.LAZY) { awaitCancellation() }
+            session.setJob(automatic)
+            assertFalse(session.id in floating)
+            assertSame(automatic, rig.manager.getConversationJobs().first()[session.id])
+            automatic.cancel()
+            session.isTemporaryCharacterTurn = false
+            val manual = rig.scope.launch(start = CoroutineStart.LAZY) { awaitCancellation() }
+            session.setJob(manual)
+            assertSame(manual, floating[session.id])
+            observer.cancel()
+        } finally { rig.close() }
+    }
+
+    @Test
     fun `floating jobs exclude pulse and follow loaded conversation state while full registry stays intact`() = runBlocking {
         val rig = Rig()
         try {

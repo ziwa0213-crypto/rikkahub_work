@@ -1,5 +1,15 @@
 # Repository Guidelines
 
+## 当前增量：角色感知独立工具、高级选项与自主通知（2026-12-09）
+
+- 承接 F024 第三期并发定稿 v8，只改源码/JVM/格式/说明。实际基线已由维护者设为 `3.3.4-work.2 / 215`，本批未改；后续版本、APK/源码 ZIP/上传由维护者桌面菜单完成。本轮不 assemble/AAB/ZIP、不 commit/push/tag/发布、不操作设备或真实模型/数据，仅 GitHub 验收。
+- 普通 ROLE + 感知开启提供五个 L0_READ 工具：now/notifications/media/screen/screenshot。`presenceToolsEnabled` 从请求到工具透传，自主轮传 false 并不加框架感知提示；工作/群组/脉搏原路径不改。原 `presence_now` 字段和字符串类型兼容，新独立工具按应用对象 schema；子功能关闭仅返回不可用。敏感全工具只返回暂停，读取后复核配置。
+- 通知限量白名单且相对时间；截图工具显式跳过抽样、共用串行日上限与捕获后外发前复核，成功 OCR 才记独立调用次数，原聚合自动抽样/捕获记数保持。图片仅内存；取消传播。五工具接入 DeepSeek 网页只读白名单，不开放写入。
+- 角色详情七 Tab，末项高级选项收记忆/感知/本地工具；独立本地工具路由复用未改的 `AssistantLocalToolContent`，不嵌套滚动，保存仍按 base/target/latest 差量合并。三语各 +2 key，最终各 2,942 唯一 key，集合与占位符一致。
+- 临时角色任务过滤悬浮窗，完整注册表保留；自主完成通知统一一次事件，运行时原直接通知移除。Committed 有文本通知、静默无通知、NotCommitted 回滚并失败通知、Unknown 保留配额不通知；只在后台且通知/感知仍开启、非敏感时发送，自主不发 live update。原用户聊天与脉搏、v8 配额和数据库三态提交逻辑保持。
+- 最终 GitHub Debug 编译/App JVM、AI JVM、SpotlessCheck：BUILD SUCCESSFUL，1分32秒，255任务（4执行/251未变）；App 181套件/1255项（1254过/1缺归档样本跳过），AI59套件/444项全过，总1699项，0失败/错误，本批+25测试。AI实际执行及产品编译成功在此前本批命令，最终未变复用；未跑 Play/Lint/assemble。证据 `artifacts/presence-tools-20261209-O9mSKW/`，实现与待设备验收 `docs/character-presence-tools-20261209.md`，根DELIVERY/交付说明/CHANGES已更新。
+- DB34、签名/身份图标/依赖/个人构建菜单、脉搏三文件、配额存储/调度/会话持久化/助手本地工具组件不改，index tree保持。未提交无本批hash，rollback材料见证据目录。设备权限/OCR外发、模型实际选工具、后台通知点击与UI行为仍待维护者验收。
+
 ## 当前工作：F024 第三期角色实时感知（2026-12-08，承接主任务与补充/并发定稿 v8）
 
 - 只改源码、JVM 测试、格式/静态检查和根说明；保留 3.3.4-work.1 / 214、DB34、身份图标、签名、依赖、个人构建菜单以及工作/群组/脉搏的原生成行为。不 assemble APK/AAB、不生成 ZIP、不 commit/push/tag/发布、不操作设备或真实数据。桌面构建菜单仍由维护者自行使用。

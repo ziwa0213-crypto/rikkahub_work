@@ -22,8 +22,11 @@ import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.event.GenerationOutcome
 import me.rerere.rikkahub.data.model.GenerationPhase
+import me.rerere.rikkahub.data.model.findCharacter
 import me.rerere.rikkahub.data.model.generationPhase
 import me.rerere.rikkahub.data.model.isPulseChat
+import me.rerere.rikkahub.service.character.SensitiveAppPolicy
+import me.rerere.rikkahub.service.character.shouldNotifyPresence
 import me.rerere.rikkahub.utils.cancelNotification
 import me.rerere.rikkahub.utils.sendNotification
 import java.util.concurrent.ConcurrentHashMap
@@ -97,8 +100,21 @@ class ChatNotificationManager(
     }
 
     private fun handleGenerationEnded(event: AppEvent.ChatGenerationEnded) {
-        if (isPulse(event.conversationId) || isTemporaryCharacterTurn(event.conversationId)) return
-        cancelLiveUpdateNotification(event.conversationId)
+        if (isPulse(event.conversationId)) return
+        val settings = settingsStore.settingsFlow.value
+        event.presenceCharacterId?.let { characterId ->
+            val cfg = settings.findCharacter(characterId)?.presence ?: return
+            if (!shouldNotifyPresence(
+                    isForeground.value,
+                    settings.displaySetting.enableNotificationOnMessageGeneration,
+                    cfg.enabled,
+                    SensitiveAppPolicy.isSensitive(context, cfg)
+                )) {
+                return
+            }
+        }
+        // Autonomous turns never own the live-update notification of another conversation.
+        if (event.presenceCharacterId == null) cancelLiveUpdateNotification(event.conversationId)
         when (event.outcome) {
             GenerationOutcome.CANCELLED -> Unit
             GenerationOutcome.FAILED -> sendGenerationFailureNotification(event)

@@ -86,6 +86,7 @@ import me.rerere.rikkahub.data.datastore.UiMode
 import me.rerere.rikkahub.ui.pages.character.CharacterPage
 import me.rerere.rikkahub.ui.pages.character.CharacterStyleNotesPage
 import me.rerere.rikkahub.ui.pages.character.CharacterMemoryPage
+import me.rerere.rikkahub.ui.pages.character.CharacterLocalToolsPage
 import me.rerere.rikkahub.ui.pages.character.CharacterPresencePage
 import me.rerere.rikkahub.ui.pages.character.CharacterDetailPage
 import me.rerere.rikkahub.ui.pages.character.CharacterLorebookEntriesPage
@@ -625,6 +626,7 @@ class RouteActivity : ComponentActivity() {
                             entry<Screen.CharacterDetail> { key -> CharacterDetailPage(key.id) }
                             entry<Screen.CharacterPresence> { key -> CharacterPresencePage(key.id) }
                             entry<Screen.CharacterMemory> { key -> CharacterMemoryPage(key.id) }
+                            entry<Screen.CharacterLocalTools> { key -> CharacterLocalToolsPage(key.id) }
                             entry<Screen.CharacterStyleNotes> { key -> CharacterStyleNotesPage(key.id) }
                             entry<Screen.CharacterPromptModule> { key ->
                                 CharacterPromptModulePage(key.characterId, key.kind, key.moduleId, key.createNew)
@@ -993,6 +995,7 @@ sealed interface Screen : NavKey {
     @Serializable data class CharacterDetail(val id: String) : Screen
     @Serializable data class CharacterPresence(val id: String) : Screen
     @Serializable data class CharacterMemory(val id: String) : Screen
+    @Serializable data class CharacterLocalTools(val id: String) : Screen
     @Serializable data class CharacterStyleNotes(val id: String) : Screen
     @Serializable data class CharacterPromptModule(
         val characterId: String,

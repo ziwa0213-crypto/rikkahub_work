@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Brain02
+import me.rerere.hugeicons.stroke.Tools
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.SettingsStore
@@ -74,8 +75,10 @@ internal fun CharacterDetailPage(id: String) {
         }
     }
     val sections = listOf(R.string.character_card, R.string.assistant_page_tab_basic, R.string.assistant_page_tab_prompt,
-        R.string.assistant_page_tab_request, R.string.assistant_page_tab_local_tools, R.string.assistant_page_tab_mcp,
-        R.string.assistant_page_tab_extensions, R.string.assistant_page_tab_memory)
+        R.string.assistant_page_tab_request, R.string.assistant_page_tab_mcp,
+        R.string.assistant_page_tab_extensions, R.string.character_advanced_options)
+    // A previously saved eighth tab now opens Advanced options instead of an invalid index.
+    val selectedTab = tab.coerceIn(sections.indices)
     Scaffold(topBar = { TopAppBar(title = { Text(character?.name?.ifBlank { stringResource(R.string.group_mode_role) }
         ?: stringResource(R.string.character_deleted)) }, navigationIcon = { BackButton() }, actions = {
             if (character != null) TextButton(onClick = {
@@ -108,11 +111,11 @@ internal fun CharacterDetailPage(id: String) {
             }
         }
         Column(Modifier.fillMaxSize().padding(padding)) {
-            PrimaryScrollableTabRow(selectedTabIndex = tab) {
-                sections.forEachIndexed { i, res -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(stringResource(res)) }) }
+            PrimaryScrollableTabRow(selectedTabIndex = selectedTab) {
+                sections.forEachIndexed { i, res -> Tab(selected = selectedTab == i, onClick = { tab = i }, text = { Text(stringResource(res)) }) }
             }
             error?.let { message -> Text(message, Modifier.padding(8.dp), color = MaterialTheme.colorScheme.error) }
-            when (tab) {
+            when (selectedTab) {
                 0 -> CharacterCardTab(character, ::update,
                     installEnabled = workspace?.shellStatus == WorkspaceShellStatus.READY.name,
                     installing = installing, onInstall = {
@@ -131,13 +134,12 @@ internal fun CharacterDetailPage(id: String) {
                     ownerScope = WorkspaceOwnerScope.CHARACTER)
                 2 -> CharacterPromptModulesContent(character, Modifier.fillMaxSize())
                 3 -> AssistantRequestContent(PaddingValues(), editor, ::applyAssistant)
-                4 -> AssistantLocalToolContent(PaddingValues(), editor, onUpdate = ::applyAssistant)
-                5 -> McpPicker(assistant = editor, servers = settings.mcpServers, onUpdateAssistant = ::applyAssistant)
-                6 -> ExtensionSelector(modifier = Modifier.weight(1f).padding(12.dp), assistant = editor, settings = settings,
+                4 -> McpPicker(assistant = editor, servers = settings.mcpServers, onUpdateAssistant = ::applyAssistant)
+                5 -> ExtensionSelector(modifier = Modifier.weight(1f).padding(12.dp), assistant = editor, settings = settings,
                     allowedTabs = CharacterExtensionTabs, onUpdate = ::applyAssistant,
                     onNavigateToQuickMessages = { nav.navigate(Screen.QuickMessages) }, onNavigateToPrompts = { nav.navigate(Screen.Prompts) },
                     onNavigateToSkills = { nav.navigate(Screen.Skills) }, onNavigateToLorebooks = { nav.navigate(Screen.CharacterLorebooks) })
-                7 -> {
+                6 -> {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                         CardGroup {
                             item(
@@ -151,6 +153,12 @@ internal fun CharacterDetailPage(id: String) {
                                 leadingContent = { CardGroupIcon(HugeIcons.Brain02) },
                                 supportingContent = { Text(stringResource(R.string.character_presence_desc)) },
                                 headlineContent = { Text(stringResource(R.string.character_presence_title)) },
+                            )
+                            item(
+                                onClick = { nav.navigate(Screen.CharacterLocalTools(id)) },
+                                leadingContent = { CardGroupIcon(HugeIcons.Tools) },
+                                supportingContent = { Text(stringResource(R.string.character_local_tools_desc)) },
+                                headlineContent = { Text(stringResource(R.string.assistant_page_tab_local_tools)) },
                             )
                         }
                     }
