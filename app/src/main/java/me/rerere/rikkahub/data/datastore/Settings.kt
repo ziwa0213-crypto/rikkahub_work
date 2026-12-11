@@ -48,6 +48,8 @@ data class Settings(
     val experimentalCharacterMode: Boolean = false,
     /** 实验性：DeepSeek 网页版登录供应商。关闭时入口隐藏，登录数据保留。 */
     val experimentalDeepSeekWeb: Boolean = false,
+    val experimentalPresenceNextCheck: Boolean = false,
+    val presenceToolsMigrated: Boolean = false,
     val displaySetting: DisplaySetting = DisplaySetting(),
     val networkSetting: NetworkSetting = NetworkSetting(),
     val favoriteModels: List<Uuid> = emptyList(),
@@ -136,6 +138,7 @@ data class Settings(
     val groups: List<Group> = emptyList(),
     val groupTags: List<Tag> = emptyList(),
     val pulse: PulseConfig = PulseConfig(),
+    val shizukuCapabilities: Set<String> = emptySet(),
 ) {
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储

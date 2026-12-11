@@ -39,7 +39,10 @@ class PulseNotificationListenerService : NotificationListenerService(), KoinComp
         val settings = PulseNotificationInbox.settingsProvider?.invoke()?.settingsFlow?.value ?: return
         if (settings.init) return
         val pulseOn = settings.pulse.enableNotificationReading
-        val characterOn = settings.characters.any { it.presence.enabled && it.presence.notificationEnabled }
+        val characterOn = settings.characters.any {
+            (it.presence.enabled || me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.PresenceNotifications in it.localTools) &&
+                it.presence.notificationEnabled
+        }
         if (!pulseOn && !characterOn) return
         val notification = sbn.notification
         if (sbn.packageName == packageName || sbn.isOngoing ||
@@ -69,7 +72,8 @@ class PulseNotificationListenerService : NotificationListenerService(), KoinComp
         if (characterOn && sbn.packageName !in setOf("android", "com.android.systemui")) {
             val foregroundPackage = me.rerere.rikkahub.service.character.PresenceForegroundProbe.current(this)
             val characterMayRead = settings.characters.any { character ->
-                character.presence.enabled && character.presence.notificationEnabled &&
+                (character.presence.enabled || me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.PresenceNotifications in character.localTools) &&
+                    character.presence.notificationEnabled &&
                     sbn.packageName in character.presence.notificationWhitelist &&
                     !me.rerere.rikkahub.service.character.SensitiveAppPolicy.isSensitive(
                         this,

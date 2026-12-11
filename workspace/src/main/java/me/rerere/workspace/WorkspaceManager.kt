@@ -1,12 +1,12 @@
 package me.rerere.workspace
 
+import me.rerere.workspace.rootfs.RootfsStamp
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import me.rerere.workspace.rootfs.RootfsStamp
 
 class WorkspaceManager(
     private val baseDir: File,
@@ -245,8 +245,9 @@ class WorkspaceManager(
         stdin: ByteArray? = null,
         shellCompatibilityMode: Boolean = false,
         extraMounts: List<WorkspaceBindMount> = emptyList(),
+        commandPathEntries: List<String> = emptyList(),
     ): WorkspaceCommandResult = shellRunner.execute(
-        shellContext(root, command, cwd, timeoutMillis, stdin, shellCompatibilityMode, extraMounts)
+        shellContext(root, command, cwd, timeoutMillis, stdin, shellCompatibilityMode, extraMounts, commandPathEntries)
     )
 
     fun startBackgroundCommand(
@@ -269,9 +270,13 @@ class WorkspaceManager(
         stdin: ByteArray?,
         shellCompatibilityMode: Boolean,
         extraMounts: List<WorkspaceBindMount>,
+        commandPathEntries: List<String> = emptyList(),
     ): WorkspaceShellContext {
         require(command.isNotBlank()) { "Command is required" }
         requireMountsAvailable(extraMounts)
+        require(commandPathEntries.all { it.startsWith('/') && ':' !in it && '\u0000' !in it }) {
+            "Command PATH entries must be absolute paths without separators"
+        }
         val workingDir = fileSystem.resolve(filesDir(root), cwd)
         require(workingDir.exists()) { "Working directory does not exist: $cwd" }
         require(workingDir.isDirectory) { "Working path is not a directory: $cwd" }
@@ -288,6 +293,7 @@ class WorkspaceManager(
             stdin = stdin,
             bindMounts = mountsOf(extraMounts),
             shellCompatibilityMode = shellCompatibilityMode,
+            commandPathEntries = commandPathEntries,
         )
     }
 

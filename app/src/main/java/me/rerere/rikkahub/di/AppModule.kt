@@ -46,7 +46,7 @@ val appModule = module {
     }
 
     single {
-        PhoneUseManager()
+        PhoneUseManager().apply { shizukuController = me.rerere.rikkahub.phoneuse.ShizukuPhoneController(get()) }
     }
 
     single {

@@ -111,6 +111,8 @@ class SettingsStore internal constructor(
         val DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
         val EXPERIMENTAL_CHARACTER_MODE = booleanPreferencesKey("experimental_character_mode")
         val EXPERIMENTAL_DEEPSEEK_WEB = booleanPreferencesKey("experimental_deepseek_web")
+        val EXPERIMENTAL_PRESENCE_NEXT_CHECK = booleanPreferencesKey("experimental_presence_next_check")
+        val PRESENCE_TOOLS_MIGRATED = booleanPreferencesKey("presence_tools_migrated")
 
         // 模型选择
         val FAVORITE_MODELS = stringPreferencesKey("favorite_models")
@@ -216,6 +218,7 @@ class SettingsStore internal constructor(
         val GROUPS = stringPreferencesKey("groups")
         val GROUP_TAGS = stringPreferencesKey("group_tags")
         val PULSE = stringPreferencesKey("pulse_config")
+        val SHIZUKU_CAPABILITIES = stringPreferencesKey("shizuku_capabilities")
         val MEMORY_GROUPS = stringPreferencesKey("memory_groups")
         val LOADING_ANIMATION_HINT_DISMISSED = booleanPreferencesKey("loading_animation_hint_dismissed")
         val BROWSER_FILTER_ENABLED = booleanPreferencesKey("browser_filter_enabled")

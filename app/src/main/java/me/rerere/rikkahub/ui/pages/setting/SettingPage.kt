@@ -100,6 +100,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 
 @Composable
 fun SettingPage(vm: SettingVM = koinViewModel()) {
+    val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val navController = LocalNavController.current
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -297,6 +298,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             supportingContent = { Text(stringResource(R.string.setting_page_web_server_desc)) },
                             headlineContent = { Text(stringResource(R.string.setting_page_web_server)) },
                         )
+                        ShizukuSettingsItem(context) { navController.navigate(Screen.Shizuku) }
                     }
                 }
             }
@@ -317,6 +319,14 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         },
                         headlineContent = { Text(stringResource(R.string.setting_experimental_deepseek_web)) },
                         supportingContent = { Text(stringResource(R.string.setting_experimental_deepseek_web_desc)) },
+                    )
+                    switchItem(
+                        checked = settings.experimentalPresenceNextCheck,
+                        onCheckedChange = { checked ->
+                            vm.updateSettings { it.copy(experimentalPresenceNextCheck = checked) }
+                        },
+                        headlineContent = { Text(stringResource(R.string.setting_experimental_presence_next_check)) },
+                        supportingContent = { Text(stringResource(R.string.setting_experimental_presence_next_check_desc)) },
                     )
                 }
             }

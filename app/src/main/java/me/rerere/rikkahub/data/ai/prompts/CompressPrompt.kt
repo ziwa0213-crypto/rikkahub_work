@@ -1,47 +1,40 @@
 package me.rerere.rikkahub.data.ai.prompts
 
-/**
- * 压缩指令，作为一条 user 消息追加在对话末尾，模型直接总结上方的对话历史。
- * 摘要会替代之前的全部历史，按固定的结构输出，避免遗漏继续对话需要的信息。
- *
- * [midTurn] 表示压缩发生在一轮回复的中途：压缩完模型只凭摘要接着干活，摘要得写清楚做到哪了。
- */
+/** 压缩指令，作为一条 user 消息追加在对话末尾。 */
 internal fun buildCompressPrompt(
     additionalPrompt: String,
     locale: String,
     midTurn: Boolean = false,
+    roleMode: Boolean = false,
+): String = if (roleMode) {
+    buildRoleCompressPrompt(additionalPrompt, locale, midTurn)
+} else {
+    buildWorkCompressPrompt(additionalPrompt, locale, midTurn)
+}
+
+private fun buildWorkCompressPrompt(
+    additionalPrompt: String,
+    locale: String,
+    midTurn: Boolean,
 ): String = buildString {
     appendLine(
         """
-        Stop the current task and write a structured summary of the conversation so far. The summary will replace the conversation history as the context for continuing it, so anything not in the summary will be lost.
+        Write a summary of the conversation so far. It will replace the conversation history as the context for continuing it, so anything missing from the summary is lost.
 
-        Do not call any tools. Respond with the summary only, using exactly the following Markdown structure. Omit a section if there is nothing to put in it.
+        Do not call any tools. Output only the summary itself — no preamble, no explanation, no meta-commentary.
 
-        [Summary of previous conversation]
+        The summary has to carry:
+        - What the user wants, and how their requests changed over the conversation.
+        - Facts, background, constraints and preferences that were stated or established.
+        - Decisions that were made and the reasons behind them.
+        - Concrete details needed to continue: names, numbers, file paths, commands, code, links, exact values. Quote them instead of describing them.
+        - Problems that came up and whether they were resolved.
+        - What is still unfinished, and what was being worked on right before this point.
 
-        ## User Goals
-        What the user wants to achieve, including how their requests evolved over the conversation.
-
-        ## Key Context
-        Facts, background, constraints, and preferences the user stated or that were established, including any earlier summary at the start of the conversation.
-
-        ## Decisions and Conclusions
-        Choices that were made, answers that were reached, and the reasons behind them.
-
-        ## Tool Results and Artifacts
-        Important details from tool calls and their results that are needed to continue: file paths, commands, code, data, links, and search findings. Quote exact values instead of describing them.
-
-        ## Errors and Resolutions
-        Problems that came up and how they were resolved, or that they remain unresolved.
-
-        ## Open Items
-        Unfinished tasks, open questions, and anything the user is waiting for.
-
-        ## Current State
-        What was being worked on right before this summary, and the next step if one is clear.
+        Write it as a few short paragraphs or a short list, whichever reads better. Do not force a fixed set of headings. Do not write a section for something that never came up, and never write “none”, “N/A” or a placeholder just to complete a structure.
 
         Requirements:
-        - Keep the section headings as given above, but write the content in the same language as the conversation; if unclear, use $locale
+        - Write in the same language as the conversation; if unclear, use $locale
         - Be specific and concrete; prefer exact names and values over general descriptions
         - Do not add any explanation or commentary outside the summary
         """.trimIndent()
@@ -50,7 +43,46 @@ internal fun buildCompressPrompt(
         appendLine()
         appendLine(
             """
-            This summary is being written in the middle of your work on the user's latest request, because the context is almost full. Right after it you will continue that work with only the summary as context, and the user will not see or answer anything in between. In "Current State", state exactly which steps are already done, which remain, and the very next action to take, so the work resumes without repeating finished steps.
+            This summary is being written in the middle of your work on the user's latest request, because the context is almost full. Right after it you will continue that work with only the summary as context, and the user will not see or answer anything in between. State exactly which steps are already done, which remain, and the very next action to take, so the work resumes without repeating finished steps.
+            """.trimIndent()
+        )
+    }
+    if (additionalPrompt.isNotBlank()) {
+        appendLine()
+        appendLine("Additional instructions from user: $additionalPrompt")
+    }
+}.trimEnd()
+
+private fun buildRoleCompressPrompt(
+    additionalPrompt: String,
+    locale: String,
+    midTurn: Boolean,
+): String = buildString {
+    appendLine(
+        """
+        Write a note to yourself about this conversation so far. It will replace the conversation history as the context for continuing it, so anything missing from the note is lost.
+
+        Do not call any tools. Output only the note — no preamble, no headings, no engineering report.
+
+        The note has to carry:
+        - Who the user is to you, how you address each other, and how the relationship and mood have been in this conversation.
+        - What you have talked about, what you agreed on or promised, and any plans you made together.
+        - What was being discussed right before this point, and anything left hanging.
+        - Concrete details that matter later: names, places, dates, things the user told you about themselves, running jokes or callbacks.
+        - Your own way of speaking in this conversation, so you do not come back sounding like a different person.
+
+        Write it as your own memory note: natural prose or a few short lines, in the same voice you use with the user. Do not turn it into a task list, do not use headings like “User Goals” or “Decisions”, and do not write “none” for anything that did not come up.
+
+        Requirements:
+        - Write in the same language as the conversation; if unclear, use $locale
+        - Keep it concrete; do not invent events that did not happen
+        """.trimIndent()
+    )
+    if (midTurn) {
+        appendLine()
+        appendLine(
+            """
+            This note is being written in the middle of your work on the user's latest request, because the context is almost full. Right after it you will continue that work with only the note as context, and the user will not see or answer anything in between. State exactly which steps are already done, which remain, and the very next action to take, without turning the note into an engineering report.
             """.trimIndent()
         )
     }
@@ -61,16 +93,11 @@ internal fun buildCompressPrompt(
 }.trimEnd()
 
 internal val DEFAULT_COMPRESS_PROMPT = """
-    You are a conversation compression assistant. Compress the following conversation into a concise summary.
+    Compress the following conversation into a summary that can serve as context for continuing it.
 
-    Requirements:
-    1. Preserve key facts, decisions, and important context that would be needed to continue the conversation
-    2. Keep the summary in the same language as the original conversation
-    3. Target approximately {target_tokens} tokens
-    4. Output the summary directly without any explanations or meta-commentary
-    5. Format the summary as context information that can be used to continue the conversation
-    6. Use {locale} language
-    7. Start the output with a clear indicator that this is a summary (e.g., "[Summary of previous conversation]" or equivalent in the target language)
+    Keep the facts, decisions and concrete details that are needed to continue: names, numbers, paths, commands and exact values. Leave out anything that did not come up rather than filling it with "none" or "N/A".
+    Write in {locale}. Target approximately {target_tokens} tokens.
+    Output the summary only, without explanation or meta-commentary.
 
     {additional_context}
 

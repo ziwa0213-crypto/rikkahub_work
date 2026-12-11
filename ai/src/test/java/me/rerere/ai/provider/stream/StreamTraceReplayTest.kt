@@ -492,6 +492,9 @@ class StreamTraceReplayTest {
         putJsonArray("annotations") {
             annotations.forEach { annotation ->
                 when (annotation) {
+                    UIMessageAnnotation.PresenceInitiated -> add(buildJsonObject {
+                        put("type", "presence_initiated")
+                    })
                     is UIMessageAnnotation.GroupSender -> add(buildJsonObject {
                         put("type", "group_sender")
                         put("memberId", annotation.memberId)

@@ -99,7 +99,7 @@ class ChatNotificationManager(
         sendLiveUpdateNotification(event.conversationId, message, event.senderName)
     }
 
-    private fun handleGenerationEnded(event: AppEvent.ChatGenerationEnded) {
+    private suspend fun handleGenerationEnded(event: AppEvent.ChatGenerationEnded) {
         if (isPulse(event.conversationId)) return
         val settings = settingsStore.settingsFlow.value
         event.presenceCharacterId?.let { characterId ->
@@ -108,7 +108,7 @@ class ChatNotificationManager(
                     isForeground.value,
                     settings.displaySetting.enableNotificationOnMessageGeneration,
                     cfg.enabled,
-                    SensitiveAppPolicy.isSensitive(context, cfg)
+                    SensitiveAppPolicy.isSensitiveNow(context, cfg)
                 )) {
                 return
             }

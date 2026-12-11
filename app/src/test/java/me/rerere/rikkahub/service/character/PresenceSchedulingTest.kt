@@ -13,45 +13,45 @@ class PresenceSchedulingTest {
     private val date = LocalDate.of(2026, 12, 8)
     private fun at(hour: Int, minute: Int = 0): Long = date.atTime(hour, minute)
         .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    private val cfg = PresenceConfig(enabled = true, dailyMin = 5, dailyMax = 5, minGapMinutes = 30)
+    private val cfg = PresenceConfig(enabled = true, dailyMin = 5, dailyMax = 5, maxGapMinutes = 30)
     private fun state() = PresenceRuntimeState(day = date.toString(), configHash = scheduleHash(cfg), dailyTarget = 5)
 
-    @Test fun `a second stale caller cannot bypass cooldown or quota`() {
+    @Test fun `claims share quota without the removed minimum cooldown`() {
         val id = Uuid.random()
-        val first = state().claim(id, at(10), 90 * 60_000L, scheduleHash(cfg))
+        val first = state().claim(id, at(10), scheduleHash(cfg))
         assertNotNull(first.second)
         assertEquals(1, first.first.used)
         assertEquals(at(10), first.first.lastSpokeAt)
-        assertNull(first.first.claim(id, at(10), 90 * 60_000L).second)
+        assertEquals(2, first.first.claim(id, at(10)).first.used)
         val exhausted = first.first.copy(used = 5)
-        assertNull(exhausted.claim(id, at(15), 0).second)
+        assertNull(exhausted.claim(id, at(15)).second)
         // A separate character has a separate counter.
-        assertNotNull(state().claim(Uuid.random(), at(10), 90 * 60_000L).second)
+        assertNotNull(state().claim(Uuid.random(), at(10)).second)
     }
 
     @Test fun `failed claim rolls back only its own day and preserves cooldown`() {
-        val (claimed, claim) = state().claim(Uuid.random(), at(23), 90 * 60_000L)
+        val (claimed, claim) = state().claim(Uuid.random(), at(23))
         val rolledBack = claimed.rollback(claim!!)
         assertEquals(0, rolledBack.used)
         assertEquals(at(23), rolledBack.lastSpokeAt)
-        assertNull(rolledBack.claim(claim.characterId, at(23, 1), 90 * 60_000L).second)
+        assertNotNull(rolledBack.claim(claim.characterId, at(23, 1)).second)
         val tomorrow = claimed.copy(day = date.plusDays(1).toString(), used = 2)
         assertSame(tomorrow, tomorrow.rollback(claim))
     }
 
     @Test fun `claims reject stale date stale configuration and sleeping state`() {
         val latest = state()
-        assertNull(latest.copy(day = date.minusDays(1).toString()).claim(Uuid.random(), at(10), 0).second)
-        assertNull(latest.claim(Uuid.random(), at(10), 0, latest.configHash + 1).second)
-        assertNull(latest.copy(nightSleeping = true).claim(Uuid.random(), at(10), 0).second)
-        assertNull(latest.copy(dailyTarget = 0).claim(Uuid.random(), at(10), 0).second)
+        assertNull(latest.copy(day = date.minusDays(1).toString()).claim(Uuid.random(), at(10)).second)
+        assertNull(latest.claim(Uuid.random(), at(10), latest.configHash + 1).second)
+        assertNull(latest.copy(nightSleeping = true).claim(Uuid.random(), at(10)).second)
+        assertNull(latest.copy(dailyTarget = 0).claim(Uuid.random(), at(10)).second)
     }
 
     @Test fun `crash serialization retains quota and cooldown before generation`() {
-        val (claimed, _) = state().claim(Uuid.random(), at(10), 90 * 60_000L)
+        val (claimed, _) = state().claim(Uuid.random(), at(10))
         val restored = JsonInstant.decodeFromString<PresenceRuntimeState>(JsonInstant.encodeToString(claimed))
         assertEquals(claimed, restored)
-        assertNull(restored.claim(Uuid.random(), at(10, 1), 90 * 60_000L).second)
+        assertNull(restored.copy(used = restored.dailyTarget).claim(Uuid.random(), at(10, 1)).second)
     }
 
     @Test fun `configuration replan subtracts the already claimed quota`() {
@@ -60,7 +60,7 @@ class PresenceSchedulingTest {
         assertEquals(2, planned.used)
         assertEquals(5, planned.dailyTarget)
         assertTrue(planned.slots.size <= 3)
-        assertTrue(planned.slots.all { it > at(9, 31) && it - at(9) >= 30 * 60_000L })
+        assertTrue(planned.slots.all { it > at(9, 31) })
         val changed = cfg.copy(dailyMin = 1, dailyMax = 1)
         val exhausted = replanPresence(planned, changed, date, at(9, 30), false, SecureRandom())
         assertEquals(2, exhausted.used)
@@ -157,7 +157,9 @@ class PresenceSchedulingTest {
     @Test fun `scheduling hash ignores legacy active times and probability`() {
         assertEquals(scheduleHash(cfg), scheduleHash(cfg.copy(activeStartMinutes = 5, activeEndMinutes = 6)))
         assertNotEquals(scheduleHash(cfg), scheduleHash(cfg.copy(quietStartMinutes = 20)))
-        assertEquals(scheduleHash(cfg), scheduleHash(cfg.copy(hitProbability = 99)))
+        assertEquals(scheduleHash(cfg), scheduleHash(cfg.copy(hitProbability = 99, screenshotProbability = 12)))
+        assertEquals(scheduleHash(cfg), scheduleHash(cfg.copy(minGapMinutes = 10080)))
+        assertNotEquals(scheduleHash(cfg), scheduleHash(cfg.copy(maxGapMinutes = 60)))
     }
 
     @Test fun `dispatch defers without consuming then consumes once after continuous unlocked time`() {
@@ -204,7 +206,7 @@ class PresenceSchedulingTest {
         val noDraw = object : SecureRandom() { override fun nextInt(bound: Int): Int = error("endpoint rolled dice") }
         assertFalse(shouldTriggerSlot(noDraw, 0))
         assertTrue(shouldTriggerSlot(noDraw, 100))
-        val claimed = consumed.claim(Uuid.random(), at(10), 0).first
+        val claimed = consumed.claim(Uuid.random(), at(10)).first
         assertEquals(1, claimed.used)
         assertEquals(at(10), claimed.lastSpokeAt)
     }
@@ -237,5 +239,34 @@ class PresenceSchedulingTest {
             10 * 60_000L, at(23), 5 * 60_000L, allowWake = false))
         assertFalse(nextNightSleeping(true, PresenceScreenState.Screen.IN_USE, at(23, 30), at(22), false,
             10 * 60_000L, at(23), 5 * 60_000L, allowWake = true))
+    }
+
+    @Test fun `morning wake waits until quiet end even with continuous evening use`() {
+        val config = cfg.copy(quietEndMinutes = 8 * 60, morningAwakeMinutes = 5)
+        assertTrue(morningBoundaryAt(config, at(23)) > at(23))
+        assertEquals(at(8), morningBoundaryAt(config, at(2)))
+        assertEquals(at(8), nextMorningCheckAt(config, at(2), at(2, 10)))
+        assertEquals(at(9, 5), nextMorningCheckAt(config, at(9), at(9)))
+    }
+
+    @Test fun `sleeping screen-off checks stop after the morning boundary`() {
+        val config = cfg.copy(quietEndMinutes = 8 * 60)
+        assertEquals(at(8), sleepingCheckAt(config, PresenceScreenState.Screen.OFF, 0, at(7)))
+        for (screen in listOf(PresenceScreenState.Screen.OFF, PresenceScreenState.Screen.LOCKED)) {
+            assertNull(sleepingCheckAt(config, screen, 0, at(8)))
+            assertNull(sleepingCheckAt(config, screen, 0, at(12)))
+        }
+        assertEquals(at(12, 5), sleepingCheckAt(config, PresenceScreenState.Screen.IN_USE, at(12), at(12)))
+        assertEquals(at(10), morningBoundaryAt(config.copy(quietEndMinutes = 10 * 60), at(9)))
+    }
+
+    @Test fun `quiet boundary spans midnight and recommended interval uses the daily maximum`() {
+        val config = cfg.copy(quietStartMinutes = 23 * 60, quietEndMinutes = 8 * 60)
+        assertEquals(at(23), quietStartAt(config, at(23, 30)))
+        assertEquals(at(23) - 86_400_000, quietStartAt(config, at(2)))
+        assertNull(quietStartAt(config.copy(quietStartMinutes = 480), at(9)))
+        for ((count, expected) in listOf(0 to 1440, 2 to 720, 3 to 480, 5 to 288, 10 to 144, 1000 to 1)) {
+            assertEquals(expected, recommendedMaxGapMinutes(config.copy(dailyMax = count)))
+        }
     }
 }

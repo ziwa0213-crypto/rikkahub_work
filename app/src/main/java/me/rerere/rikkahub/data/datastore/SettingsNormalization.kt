@@ -4,15 +4,28 @@ import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.providers.deepseekweb.DeepSeekWebModels
 import me.rerere.rikkahub.browser.BrowserController
 import me.rerere.rikkahub.browser.normalizeBrowserVisitedHost
-import me.rerere.rikkahub.data.model.normalizeGroupData
+import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
 import me.rerere.rikkahub.data.model.DEFAULT_STYLE_PACKS
 import me.rerere.rikkahub.data.model.MAX_STYLE_PACK_RULES
+import me.rerere.rikkahub.data.model.normalizeGroupData
 import kotlin.uuid.Uuid
 
 /** 读盘后和每次修改后都要过一遍，保证内存里的设置始终是规整的。 */
 internal fun Settings.normalized(): Settings =
-    withBuiltInDefaults().withoutInvalidReferences().withoutHiddenDeepSeekWeb()
+    withBuiltInDefaults().withPresenceToolsMigration().withoutInvalidReferences().withoutHiddenDeepSeekWeb()
         .withValuesInRange().normalizeGroupData()
+
+/** One-time opt-in for the two independent read-only role context tools on existing cards. */
+private fun Settings.withPresenceToolsMigration(): Settings {
+    if (presenceToolsMigrated) return this
+    val additions = listOf(LocalToolOption.PresenceNow, LocalToolOption.PresenceNotifications)
+    return copy(
+        presenceToolsMigrated = true,
+        characters = characters.map { character ->
+            character.copy(localTools = (character.localTools + additions).distinct())
+        },
+    )
+}
 
 /** Hide DeepSeek Web without deleting its login state, and keep settings references usable. */
 internal fun Settings.withoutHiddenDeepSeekWeb(): Settings {
@@ -119,11 +132,15 @@ internal fun Settings.withoutInvalidReferences(): Settings {
             ?: settings.providers.firstNotNullOfOrNull { it.models.firstOrNull()?.id }
             ?: settings.chatModelId,
         providers = settings.providers.distinctBy { it.id }.map { provider ->
-            if (provider is ProviderSetting.DeepSeekWeb) provider.copy(
-                models = DeepSeekWebModels.withImageInput(provider.models.distinctBy { it.id }),
-                throttleMinMs = provider.throttleMinMs.coerceIn(1000, 15000),
-                throttleMaxMs = provider.throttleMaxMs.coerceIn(1000, 15000),
-            ) else provider.copyProvider(models = provider.models.distinctBy { model -> model.id })
+            if (provider is ProviderSetting.DeepSeekWeb) {
+                provider.copy(
+                    models = DeepSeekWebModels.withImageInput(provider.models.distinctBy { it.id }),
+                    throttleMinMs = provider.throttleMinMs.coerceIn(1000, 15000),
+                    throttleMaxMs = provider.throttleMaxMs.coerceIn(1000, 15000),
+                )
+            } else {
+                provider.copyProvider(models = provider.models.distinctBy { model -> model.id })
+            }
         },
         assistants = settings.assistants.distinctBy { it.id }.map { assistant ->
             assistant.copy(
@@ -164,14 +181,33 @@ private fun Settings.withValuesInRange(): Settings = copy(
     defaultMode = defaultMode.takeIf { it == UiMode.CHAT || it == UiMode.ROLE } ?: UiMode.CHAT,
     stVariables = stVariables.filterKeys { it.isNotBlank() }
         .mapValues { (_, values) -> values.filterKeys { it.isNotBlank() } },
-    stRegexScripts = stRegexScripts.map { if (it.id.isBlank()) it.copy(id = Uuid.random().toString()) else it }.distinctBy { it.id },
+    stRegexScripts = stRegexScripts.map {
+        if (it.id.isBlank()) {
+            it.copy(
+                id = Uuid.random().toString()
+            )
+        } else {
+            it
+        }
+    }.distinctBy { it.id },
     stWorldbookBudgetChars = stWorldbookBudgetChars.takeIf { it >= 200 } ?: 0,
-    characters = characters.map { character -> character.copy(
-        stRegexScripts = character.stRegexScripts.map { if (it.id.isBlank()) it.copy(id = Uuid.random().toString()) else it }.distinctBy { it.id },
-        stWorldbookBudgetChars = character.stWorldbookBudgetChars?.takeIf { it >= 200 },
-        depthPromptDepth = character.depthPromptDepth.coerceIn(1, 20),
-        depthPromptRole = character.depthPromptRole.lowercase().takeIf { it in setOf("system", "user", "assistant") } ?: "system",
-    ) },
+    characters = characters.map { character ->
+        character.copy(
+            stRegexScripts = character.stRegexScripts.map {
+                if (it.id.isBlank()) {
+                    it.copy(
+                        id = Uuid.random().toString()
+                    )
+                } else {
+                    it
+                }
+            }.distinctBy { it.id },
+            stWorldbookBudgetChars = character.stWorldbookBudgetChars?.takeIf { it >= 200 },
+            depthPromptDepth = character.depthPromptDepth.coerceIn(1, 20),
+            depthPromptRole =
+            character.depthPromptRole.lowercase().takeIf { it in setOf("system", "user", "assistant") } ?: "system",
+        )
+    },
     pulse = pulse.copy(
         chatModelId = pulse.chatModelId?.takeIf { id ->
             findModelById(id)?.isAllowedForPulse(providers) == true
@@ -188,8 +224,14 @@ private fun Settings.withValuesInRange(): Settings = copy(
     displaySetting = displaySetting.normalizeLegacyBackgroundEffect(),
     memoryGroups = memoryGroups.distinctBy { it.id },
     browserToolsDisabled = browserToolsDisabled.distinct(),
-    browserToolTimeoutMs = browserToolTimeoutMs.coerceIn(BrowserController.MIN_TOOL_TIMEOUT_MS, BrowserController.MAX_TOOL_TIMEOUT_MS),
-    browserTaskTimeoutMs = browserTaskTimeoutMs.coerceIn(BrowserController.MIN_TASK_TIMEOUT_MS, BrowserController.MAX_TASK_TIMEOUT_MS),
+    browserToolTimeoutMs = browserToolTimeoutMs.coerceIn(
+        BrowserController.MIN_TOOL_TIMEOUT_MS,
+        BrowserController.MAX_TOOL_TIMEOUT_MS
+    ),
+    browserTaskTimeoutMs = browserTaskTimeoutMs.coerceIn(
+        BrowserController.MIN_TASK_TIMEOUT_MS,
+        BrowserController.MAX_TASK_TIMEOUT_MS
+    ),
     browserVisitedHosts = browserVisitedHosts.mapNotNull(::normalizeBrowserVisitedHost).distinct().take(200),
     searchServiceSelected = searchServiceSelected.coerceIn(0, (searchServices.size - 1).coerceAtLeast(0)),
     defaultTTSPlaybackSpeed = defaultTTSPlaybackSpeed.coerceIn(0.5f, 2.0f),

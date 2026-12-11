@@ -1,6 +1,11 @@
 package me.rerere.rikkahub.data.ai.tools.local
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -11,10 +16,9 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
-import me.rerere.rikkahub.utils.readClipboardText
-import me.rerere.rikkahub.utils.writeClipboardText
+import me.rerere.rikkahub.service.shizuku.ShizukuBridge
 
-internal fun buildClipboardTool(context: Context): Tool = Tool(
+internal fun buildClipboardTool(context: Context, allowShizuku: Boolean = false): Tool = Tool(
     name = "clipboard_tool",
     description = """
         Read or write plain text from the device clipboard.
@@ -49,14 +53,14 @@ internal fun buildClipboardTool(context: Context): Tool = Tool(
         when (action) {
             "read" -> {
                 val payload = buildJsonObject {
-                    put("text", context.readClipboardText())
+                    put("text", readClipboard(context, allowShizuku))
                 }
                 listOf(UIMessagePart.Text(payload.toString()))
             }
 
             "write" -> {
                 val text = params["text"]?.jsonPrimitive?.contentOrNull ?: error("text is required")
-                context.writeClipboardText(text)
+                writeClipboard(context, text, allowShizuku)
                 val payload = buildJsonObject {
                     put("success", true)
                     put("text", text)
@@ -68,3 +72,20 @@ internal fun buildClipboardTool(context: Context): Tool = Tool(
         }
     }
 )
+
+private suspend fun readClipboard(context: Context, allowShizuku: Boolean): String {
+    if (allowShizuku) ShizukuBridge.execText(listOf("cmd", "clipboard", "get"))?.let { return it }
+    return withContext(Dispatchers.Main.immediate) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard.primaryClip?.let { clip ->
+            if (clip.itemCount == 0) "" else clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
+        } ?: ""
+    }
+}
+
+private suspend fun writeClipboard(context: Context, text: String, allowShizuku: Boolean) {
+    if (allowShizuku && ShizukuBridge.execText(listOf("cmd", "clipboard", "set", text)) != null) return
+    withContext(Dispatchers.Main.immediate) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+    }
+}

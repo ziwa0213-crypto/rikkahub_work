@@ -1,3 +1,53 @@
+# 2026-12-11：Shizuku 入口移到设置主页（追加修正）
+
+入口已从“偏好设置 → 通用”移到设置主页“模型与服务”分组末尾，紧接“Web 服务器”。仅工作/角色模式显示，群组/脉搏不显示；旧入口已删除，不保留重复卡片。Shizuku功能页、状态文案、安装指引、授权请求、能力开关和高级工具保持原样，三语资源零修改。
+
+只修改SettingPage、SettingPreferencesGeneralPage、ShizukuPage三份产品源码。当前CardGroup使用非Composable分组DSL，因此新入口扩展接收Context/导航回调，并在行的trailingContent内收集授权状态与恢复刷新；不修改公共组件。前批合集、维护者已设置版号和所有无关修改保留。
+
+本次实际执行：`./gradlew :app:compileGithubDebugKotlin :app:testGithubDebugUnitTest spotlessCheck --rerun-tasks --no-daemon --console=plain`。**BUILD SUCCESSFUL，1分41秒，249项任务全执行；App 192套件/1311项，1310通过、1跳过，0失败/错误。** 唯一跳过仍是DeepSeekImporterTest缺少既有真实归档样本；本批没有增加测试，未运行AI/Workspace独立JVM，也不引用前批结果代替本次验证。日志保留仓库既有Kotlin弃用/可空File警告及文件监听提示，不影响本次成功。
+
+静态确认：模型与服务分组中Web在前、Shizuku在后，共用CHAT/ROLE条件；旧入口零引用；ShizukuPage函数体和shizukuStatus/openShizuku与本批前逐字节相同；三语文件不变、各2984唯一key。HEAD/index和本批前的版本文件均保持。
+
+实施与V1～V5待设备验收见 `docs/shizuku-settings-entry-20261211.md`；日志、本次JUnit、静态结果、文件清单及仅本次增量回滚补丁见 `artifacts/shizuku-entry-20261211-6432jq6s/`。入口实际布局、四模式切换、点击及权限状态显示尚待维护者真机确认。未运行Play/Lint/assemble，不生成APK/AAB/源码ZIP，不提交/推送/tag/发布或操作设备/真实数据。后续仍由维护者桌面菜单构建上传。
+
+本节覆盖下方历史“通用页顶部”的入口位置说明；前批证据保留，不覆盖。
+
+---
+
+# 2026-12-11：角色感知合集与 Shizuku 高级能力（源码增量）
+
+已一起完成「角色感知-20261209-合集」02～07与「Shizuku高级能力工具-20261210」。合集01已发布，沿用现状；本批承接 HEAD `b3b781190b7777a5093644101c622e2f78c0d677`，沿用维护者当前源码与DB34，不修改版号。仅源码/JVM/格式/说明及GitHub验收，后续构建、打包和上传由维护者桌面菜单完成。
+
+## 本批实现
+
+- 主动消息持久注解，ROLE请求副本幂等加主动历史前缀；不改库存历史文本。自动截图概率默认50，显式截图不抽样；删除新角色默认回复长度及自主句数要求，工作/角色压缩提示分开，保留任务细节与角色关系语气。
+- 当前情境/最近通知成为角色本地工具，不依赖感知总开关；旧角色一次补齐，之后关闭不会重补。子开关、敏感和白名单门禁保持。下次检查点实验开关默认关闭。
+- 最大间隔替代最小间隔，0不限、默认/上限1440；全天随机、次数优先、不扣免打扰，柔性免打扰按亮屏起点判断。推荐值1440/每日最多次数，5次为288；自动差量应用。修复夜间后晨间恢复和启动自愈；角色自主默认会话可长按指定，选择和删除均核验归属。
+- 公共Shizuku能力页和逐项开关默认全关，优先Shizuku、失败回原通道一次、取消传播，中文输入始终无障碍；截图/剪贴板/闹钟共用。Doze也需要公共能力开关，原前台每进程一次尝试策略保持，脉搏三个核心文件未改。
+- 新增强停、清后台、白名单设置写入、安装、卸载、录屏、网络开关、dumpsys八工具；仅工作/角色普通轮，显式风险及执行复核。安装/录屏限制在绑定本地工作区FILES，结构argv白名单、传输/超时有界、临时清理；前台容器桥用独立token/端口/helper与临时PRoot只读挂载，不写共享rootfs。
+- v8生成前配额提交、同日回滚、取消传播及数据库Committed/NotCommitted/Unknown三态保持。本批最小间隔字段仅留兼容，旧硬间隔、免打扰硬过滤、检查点默认显示及旧Shizuku优先级说明由本节覆盖。
+
+## 本批验证与证据
+
+最终执行 `./gradlew :app:compileGithubDebugKotlin :app:testGithubDebugUnitTest :ai:testDebugUnitTest :workspace:testDebugUnitTest spotlessCheck --rerun-tasks --no-daemon --console=plain`，**BUILD SUCCESSFUL，1分30秒，260项任务全部实际执行**。
+
+| 模块 | 套件 | 项数 | 通过 | 跳过 | 失败/错误 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| App GitHub Debug | 192 | 1311 | 1310 | 1 | 0 |
+| AI共享库Debug JVM | 59 | 444 | 444 | 0 | 0 |
+| Workspace共享库Debug JVM | 12 | 86 | 86 | 0 | 0 |
+| 合计 | 263 | 1841 | 1840 | 1 | 0 |
+
+唯一跳过是DeepSeekImporterTest缺少既有真实归档样本。App相对前批净增40项，Workspace新增1项；中途AI测试注解when缺分支已修并完整重跑，失败日志保留，不算成功。最终保留仓库既有Kotlin警告。未运行Play、Lint或assemble，没有APK/AAB/源码ZIP或提交/推送/tag/发布，也没有设备/真实模型操作。
+
+三语各2984唯一key，各+40、删除0；无重名，集合/占位符一致。94个保护文件与HEAD逐字节一致，涵盖构建/依赖、schema、Manifest/DB、宏、会话持久化、身份图标和脉搏三文件；角色三个receiver均未导出，旧minGap产品引用仅剩声明。SpotlessCheck、git diff --check及HEAD/index保持检查通过。
+
+权威证据为 `artifacts/presence-bundle-20261211/verify-complete.log`、本次 `junit/`、`test-summary.json`、`static-verification.json`、`changed-files.tsv`、`change-summary.json`及两份反向检查通过的tracked/new-files补丁。实现、八工具参数/审批/工作区边界、任务取舍及设备待验见 `docs/character-presence-bundle-20261211.md`。根交付说明和本实施记录供后续菜单源码打包使用；个人构建脚本仍不进源码包。
+
+真机尚待验：锁屏/跨夜和厂商后台、真实模型主动衔接及压缩、OCR、Shizuku原版/Plus授权/撤权、工具审批、安装卸载/录屏/网络/系统设置、PRoot helper和实际Binder取消。本机socket/sh夹具不代表设备验收。下方均为历史批次结果。
+
+---
+
 # 2026-12-09：角色感知参数与调度调整（源码增量）
 
 基线为干净 HEAD `4abcc12ec864c5dca6d0e9938c70b6aa6a1e3f0b`，实际源码沿用维护者当前 `3.3.4-work.3 / 216`、DB34。依维护者既有约定，版号、APK/源码 ZIP 和上传继续由桌面菜单处理。本批只改源码、App JVM、三语与说明；无 Play/Lint/assemble/AAB/ZIP、提交、推送、tag 或设备/真实模型操作。

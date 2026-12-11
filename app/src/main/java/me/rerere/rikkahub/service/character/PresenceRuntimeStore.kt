@@ -33,12 +33,10 @@ data class PresenceClaim(val characterId: Uuid, val attemptId: String, val day: 
 internal fun PresenceRuntimeState.claim(
     id: Uuid,
     now: Long,
-    minGapMs: Long,
     expectedConfigHash: Int? = null,
 ): Pair<PresenceRuntimeState, PresenceClaim?> {
     val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString()
-    val tooSoon = lastSpokeAt > 0 && now - lastSpokeAt < minGapMs.coerceAtLeast(0)
-    if (day != today || nightSleeping || dailyTarget <= 0 || used >= dailyTarget || tooSoon ||
+    if (day != today || nightSleeping || dailyTarget <= 0 || used >= dailyTarget ||
         (expectedConfigHash != null && configHash != expectedConfigHash)) return this to null
     return copy(used = used + 1, lastSpokeAt = now) to PresenceClaim(id, Uuid.random().toString(), day, configHash)
 }
@@ -88,7 +86,7 @@ object PresenceRuntimeStore {
         val previous = load(context, id)
         val next = block(previous)
         if (next == previous) return previous
-        // Claim + cooldown must be durable before generation starts. A failed write stops the attempt.
+        // Quota must be durable before generation starts. A failed write stops the attempt.
         check(prefs(context).edit().putString(id.toString(), JsonInstant.encodeToString(next)).commit())
         revision.value++
         return next
@@ -104,10 +102,10 @@ object PresenceRuntimeStore {
         revision.value++
     }
 
-    fun tryClaim(context: Context, id: Uuid, now: Long, minGapMs: Long, expectedConfigHash: Int? = null): PresenceClaim? {
+    fun tryClaim(context: Context, id: Uuid, now: Long, expectedConfigHash: Int? = null): PresenceClaim? {
         var claim: PresenceClaim? = null
         update(context, id) { latest ->
-            val (next, accepted) = latest.claim(id, now, minGapMs, expectedConfigHash)
+            val (next, accepted) = latest.claim(id, now, expectedConfigHash)
             claim = accepted
             next
         }

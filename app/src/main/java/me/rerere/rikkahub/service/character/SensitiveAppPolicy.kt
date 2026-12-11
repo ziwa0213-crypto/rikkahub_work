@@ -5,6 +5,8 @@ import me.rerere.rikkahub.data.model.PresenceConfig
 import java.util.concurrent.ConcurrentHashMap
 
 object SensitiveAppPolicy {
+    suspend fun isSensitiveNow(context: Context, cfg: PresenceConfig): Boolean =
+        isSensitive(context, cfg, PresenceForegroundProbe.currentWithFallback(context))
     val BUILT_IN = setOf("com.icbc", "com.chinamworld.main", "com.ccb.longjiLife", "com.bankcomm.Bankcomm",
         "com.cmbchina.ccd.pluto.cmbActivity", "com.android.bankabc", "com.eg.android.AlipayGphone",
         "com.unionpay", "com.cmbchina", "com.x8bit.bitwarden", "com.onepassword.android",

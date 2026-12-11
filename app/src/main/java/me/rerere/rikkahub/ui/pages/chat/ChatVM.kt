@@ -445,6 +445,7 @@ class ChatVM(
     fun deleteConversation(conversation: Conversation): Job =
         viewModelScope.launch {
             chatService.deleteConversation(conversation.id)
+
         }
 
     fun updatePinnedStatus(conversation: Conversation) {

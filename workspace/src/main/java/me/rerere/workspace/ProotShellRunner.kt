@@ -113,7 +113,7 @@ class ProotShellRunner(
     ): List<String> {
         val command = mutableListOf(File(nativeLibraryDir, PROOT_EXEC).absolutePath)
         command += prootArgs(context.linuxDir, context.filesDir, context.prootCwd(), context.bindMounts)
-        command += ROOTFS_ENV
+        command += rootfsEnvironment(context)
         command += listOf(
             // 非交互执行约定, 抑制各类 CLI 的交互行为 (确认提示/分页器/颜色转义)
             "CI=true",
@@ -122,13 +122,21 @@ class ProotShellRunner(
             WorkspaceManager.rootfsShell(context.linuxDir),
             "-l",
             "-c",
-            script,
+            if (context.commandPathEntries.isEmpty()) script else "export PATH=\"\$4:\$PATH\"; $script",
             "rikkahub",
             context.prootCwd(),
             context.command,
         )
         command += extraArgs
+        command += context.commandPathEntries.joinToString(":")
         return command
+    }
+
+    private fun rootfsEnvironment(context: WorkspaceShellContext): List<String> {
+        if (context.commandPathEntries.isEmpty()) return ROOTFS_ENV
+        val basePath = ROOTFS_ENV.first { it.startsWith("PATH=") }.removePrefix("PATH=")
+        val path = (context.commandPathEntries + basePath).joinToString(":")
+        return ROOTFS_ENV.map { if (it.startsWith("PATH=")) "PATH=$path" else it }
     }
 
     /** PRoot 自身的参数: Rootfs、工作目录与挂载表, 命令执行和交互式终端共用 */

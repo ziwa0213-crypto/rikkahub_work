@@ -102,6 +102,10 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         plain(EXPERIMENTAL_DEEPSEEK_WEB, Settings::experimentalDeepSeekWeb) {
             copy(experimentalDeepSeekWeb = it)
         },
+        plain(EXPERIMENTAL_PRESENCE_NEXT_CHECK, Settings::experimentalPresenceNextCheck) {
+            copy(experimentalPresenceNextCheck = it)
+        },
+        plain(PRESENCE_TOOLS_MIGRATED, Settings::presenceToolsMigrated) { copy(presenceToolsMigrated = it) },
 
         // 模型选择
         json(FAVORITE_MODELS, Settings::favoriteModels) { copy(favoriteModels = it) },
@@ -222,6 +226,7 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         json(GROUPS, Settings::groups) { copy(groups = it) },
         json(GROUP_TAGS, Settings::groupTags) { copy(groupTags = it) },
         json(PULSE, Settings::pulse) { copy(pulse = it) },
+        json(SHIZUKU_CAPABILITIES, Settings::shizukuCapabilities) { copy(shizukuCapabilities = it) },
         SettingsField(
             UI_MODE,
             Settings::uiMode,

@@ -12,6 +12,7 @@ import me.rerere.ai.provider.providers.deepseekweb.DeepSeekWebToolPolicy
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
+import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.files.FileFolders
@@ -24,6 +25,9 @@ import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.service.BackgroundShellManager
+import me.rerere.rikkahub.service.shizuku.ShizukuBridge
+import me.rerere.rikkahub.service.shizuku.ShizukuExecSession
+import me.rerere.rikkahub.service.shizuku.ShizukuWorkspaceAccess
 import me.rerere.workspace.WorkspaceShellStatus
 import java.io.File
 import kotlin.uuid.Uuid
@@ -77,6 +81,15 @@ class ChatToolFactory(
         mode: AssistantMode = AssistantMode.WORK,
         presenceToolsEnabled: Boolean = true,
     ): List<Tool> {
+        val actorStillBound: suspend () -> Boolean = {
+            val latest = settingsStore.awaitLoaded()
+            val bound = when (mode) {
+                AssistantMode.ROLE -> latest.findCharacter(assistant.id)?.workspaceId
+                AssistantMode.WORK -> latest.assistants.firstOrNull { it.id == assistant.id }?.workspaceId
+                else -> null
+            }
+            bound != null && bound == assistant.workspaceId
+        }
         val workspaceTools = createWorkspaceToolsIfReady(
             assistant.workspaceId?.toString(),
             workspaceCwd,
@@ -87,13 +100,28 @@ class ChatToolFactory(
                 AssistantMode.WORK -> setOf(null, "chat")
             },
             conversationId = conversationId,
+            allowShizuku = allowsShizuku(mode, presenceToolsEnabled),
+            actorStillBound = actorStillBound,
         )
         val tools = buildList {
+            if (allowsShizuku(mode, presenceToolsEnabled)) {
+                addAll(buildShizukuTools(context, settingsStore, workspaceRepository, assistant.workspaceId?.toString(),
+                    if (mode == AssistantMode.ROLE) setOf(null, "character") else setOf(null, "chat"), actorStillBound))
+            }
+
             if (shouldOfferCharacterStyleNote(mode, assistant.id, settings)) {
                 add(me.rerere.rikkahub.data.ai.tools.local.buildCharacterStyleNoteTool(assistant.id, settingsStore))
             }
             if (shouldOfferPresenceTool(mode, assistant.id, settings, presenceToolsEnabled)) {
-                addAll(me.rerere.rikkahub.data.ai.tools.local.buildPresenceTools(assistant.id))
+                addAll(me.rerere.rikkahub.data.ai.tools.local.buildAutomaticPresenceTools(assistant.id))
+            }
+            if (mode == AssistantMode.ROLE && presenceToolsEnabled) {
+                if (LocalToolOption.PresenceNow in assistant.localTools) {
+                    add(me.rerere.rikkahub.data.ai.tools.local.buildIndependentPresenceNow(assistant.id))
+                }
+                if (LocalToolOption.PresenceNotifications in assistant.localTools) {
+                    add(me.rerere.rikkahub.data.ai.tools.local.buildIndependentPresenceNotifications(assistant.id))
+                }
             }
             if (assistant.id == me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID) {
                 if (settings.pulse.enableSelfPromptEdit) {
@@ -135,6 +163,7 @@ class ChatToolFactory(
             addAll(localTools.getTools(
                 assistant.localTools,
                 conversationId,
+                allowShizuku = allowsShizuku(mode, presenceToolsEnabled),
                 allowPhoneUse = shouldOfferPhoneUse(
                     allowPhoneUse &&
                         (mode == AssistantMode.WORK || mode == AssistantMode.ROLE),
@@ -214,7 +243,7 @@ class ChatToolFactory(
                 tool.name == "update_heartbeat_prompt") {
                 tool
             } else {
-                applyApprovalMode(listOf(tool), assistant.toolApprovalMode).single()
+                gateShizukuApproval(applyApprovalMode(listOf(tool), assistant.toolApprovalMode).single(), ShizukuBridge::enabled)
             }
         }
     }
@@ -255,6 +284,8 @@ class ChatToolFactory(
         cwd: String?,
         allowedOwners: Set<String?>? = null,
         conversationId: Uuid? = null,
+        allowShizuku: Boolean = false,
+        actorStillBound: suspend () -> Boolean = { false },
     ): List<Tool> {
         if (workspaceId.isNullOrBlank()) return emptyList()
         val workspace = workspaceRepository.getById(workspaceId) ?: return emptyList()
@@ -274,6 +305,19 @@ class ChatToolFactory(
             )
             return emptyList()
         }
-        return createWorkspaceTools(workspaceId, workspaceRepository, cwd, conversationId, backgroundShellManager)
+        val bridgeFactory: (suspend () -> ShizukuExecSession?)? = if (allowShizuku && workspace.capabilities().localFiles &&
+            "proot" in settingsStore.settingsFlow.value.shizukuCapabilities) {
+            {
+                if (!ShizukuBridge.enabled("proot") || !actorStillBound()) null else {
+                    val root = workspaceRepository.withBoundLocalFiles(workspace) { it }
+                    val access = ShizukuWorkspaceAccess(context, workspaceRepository, workspace, actorStillBound, root)
+                    ShizukuExecSession.open(context.cacheDir,
+                        authorize = { ShizukuBridge.enabled("proot") && actorStillBound() },
+                        execute = access::executeFromShell,
+                    )
+                }
+            }
+        } else null
+        return createWorkspaceTools(workspaceId, workspaceRepository, cwd, conversationId, backgroundShellManager, bridgeFactory)
     }
 }

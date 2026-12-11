@@ -61,7 +61,12 @@ data class Character(
     val quickMessageIds: Set<Uuid> = emptySet(),
     val enabledSkills: Set<String> = emptySet(),
     val mcpServers: Set<Uuid> = emptySet(),
-    val localTools: List<LocalToolOption> = listOf(LocalToolOption.TimeInfo, LocalToolOption.ClientContext),
+    val localTools: List<LocalToolOption> = listOf(
+        LocalToolOption.TimeInfo,
+        LocalToolOption.ClientContext,
+        LocalToolOption.PresenceNow,
+        LocalToolOption.PresenceNotifications,
+    ),
     val toolApprovalMode: ToolApprovalMode = ToolApprovalMode.Partial,
     val personaId: Uuid? = null,
     val stylePackId: Uuid? = null,
@@ -76,6 +81,7 @@ data class Character(
     val styleNotesBackup: List<String> = emptyList(),
     val styleNotesUpdatedAt: Long = 0L,
     val presence: PresenceConfig = PresenceConfig(),
+    val presenceConversationId: Uuid? = null,
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
 )

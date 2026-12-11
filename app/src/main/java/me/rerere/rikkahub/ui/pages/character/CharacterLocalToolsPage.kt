@@ -42,7 +42,7 @@ internal fun CharacterLocalToolsPage(id: String) {
             )
             Box(Modifier.weight(1f)) {
                 // This content owns its scroll state; do not nest it inside another scrolling Column.
-                AssistantLocalToolContent(PaddingValues(), editor, onUpdate = { target ->
+                AssistantLocalToolContent(PaddingValues(), editor, showPresence = true, onUpdate = { target ->
                     scope.launch {
                         try {
                             store.update { latest -> latest.copy(characters = latest.characters.map { current ->

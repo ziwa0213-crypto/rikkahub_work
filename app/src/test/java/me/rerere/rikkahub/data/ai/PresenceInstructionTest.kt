@@ -14,7 +14,8 @@ class PresenceInstructionTest {
         val character = Character(name = "Role", presence = PresenceConfig(enabled = true))
         val target = StringBuilder("Custom persona")
         appendPresenceInstruction(target, character, true)
-        assertTrue(target.startsWith("Custom persona\n\n【当下感知】"))
+        assertTrue(target.startsWith("Custom persona\n\n【主动消息】"))
+        assertTrue(target.contains("【当下感知】"))
         assertTrue(target.contains("先调用对应的 presence_* 工具"))
         assertTrue(target.contains("不要编造"))
         assertTrue(target.contains("用户明确要求查看屏幕"))
@@ -22,14 +23,23 @@ class PresenceInstructionTest {
         assertEquals("", character.characterSystemPrompt)
     }
 
-    @Test fun `disabled missing or autonomous character leaves prefix byte for byte unchanged`() {
+    @Test fun `disabled or missing character leaves prefix byte for byte unchanged`() {
         val character = Character(presence = PresenceConfig(enabled = true))
         val original = "Persona\n<memory>unchanged\u0000中文</memory>\n\n"
-        for ((role, enabled) in listOf(null to true, character.copy(presence = PresenceConfig()) to true, character to false)) {
+        for ((role, enabled) in listOf(null to true, character.copy(presence = PresenceConfig()) to true)) {
             val target = StringBuilder(original)
             appendPresenceInstruction(target, role, enabled)
             assertArrayEquals(original.toByteArray(), target.toString().toByteArray())
         }
+    }
+
+    @Test fun `autonomous prompt explains initiated history without inviting sense tools`() {
+        val target = StringBuilder("Persona")
+        appendPresenceInstruction(target, Character(presence = PresenceConfig(enabled = true)), false)
+        assertTrue(target.startsWith("Persona\n\n【主动消息】"))
+        assertTrue(target.contains("这条是你主动发起的"))
+        assertFalse(target.contains("【当下感知】"))
+        assertFalse(target.contains("presence_*"))
     }
 
     @Test fun `full role prompt keeps override memory and tool layers while autonomous suppresses only presence guidance`() {

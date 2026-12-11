@@ -6,10 +6,17 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.Process
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import me.rerere.rikkahub.service.shizuku.ShizukuBridge
 
 object PresenceForegroundProbe {
     private var lastQueriedAt = 0L
     private var foregroundPackage: String? = null
+    suspend fun currentWithFallback(context: Context): String? = withContext(Dispatchers.IO) {
+        ShizukuBridge.execText(listOf("dumpsys", "activity", "activities"))
+            ?.let(::parseResumedPackage) ?: current(context)
+    }
     fun hasPermission(context: Context): Boolean = context.getSystemService(AppOpsManager::class.java)
         .checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) ==
         AppOpsManager.MODE_ALLOWED
@@ -43,4 +50,16 @@ object PresenceForegroundProbe {
             null
         }
     }
+}
+
+/** Prefer the focused resumed activity; never infer focus from a historical task entry. */
+internal fun parseResumedPackage(text: String): String? {
+    val field = Regex("(?:topResumedActivity|mResumedActivity|ResumedActivity)\\s*[:=]")
+    val activityRecord = Regex(
+        "ActivityRecord\\{[^}]*?\\bu[0-9]+\\s+([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+"
+    )
+    return text.lineSequence()
+        .filter { field.containsMatchIn(it) }
+        .mapNotNull { activityRecord.find(it)?.groupValues?.get(1) }
+        .firstOrNull()
 }

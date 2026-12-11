@@ -6,9 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import androidx.paging.filter
 import androidx.paging.insertSeparators
 import androidx.paging.map
-import androidx.paging.filter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,11 +28,12 @@ import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.UiMode
-import me.rerere.rikkahub.data.model.newConversationOwnerId
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
+import me.rerere.rikkahub.data.model.isGroupChat
 import me.rerere.rikkahub.data.model.isPulseChat
+import me.rerere.rikkahub.data.model.newConversationOwnerId
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FolderRepository
 import me.rerere.rikkahub.data.repository.memoryId
@@ -71,7 +72,9 @@ class ChatDrawerVM(
 
     // 当前助手的记忆库是否正在后台整理；没开记忆的助手即使共用的全局记忆库在整理也不显示
     val memoryDreaming: StateFlow<Boolean> = settingsStore.settingsFlow
-        .map { settings -> settings.getCurrentAssistant().takeIf { settings.uiMode == UiMode.CHAT && it.enableMemory }?.memoryId }
+        .map { settings ->
+            settings.getCurrentAssistant().takeIf { settings.uiMode == UiMode.CHAT && it.enableMemory }?.memoryId
+        }
         .distinctUntilChanged()
         .flatMapLatest { memoryId ->
             if (memoryId == null) flowOf(false) else memoryConsolidationScheduler.statusOf(memoryId).map { it.running }
@@ -182,6 +185,30 @@ class ChatDrawerVM(
         viewModelScope.launch {
             // 经 ChatService 移动：活跃会话会先同步内存态，避免后续整对象保存覆盖 folder_id
             chatService.moveConversationToFolder(conversationId, folderId)
+        }
+    }
+
+    fun setDefaultPresenceConversation(conversation: Conversation) {
+        viewModelScope.launch {
+            val current = chatService.getConversation(conversation.id) ?: return@launch
+            if (current.assistantId != conversation.assistantId || current.isGroupChat() ||
+                current.isPulseChat()) {
+                return@launch
+            }
+            settingsStore.update { settings ->
+                val character = settings.characters.firstOrNull { it.id == conversation.assistantId }
+                    ?: return@update settings
+                val nextId = if (character.presenceConversationId == conversation.id) null else conversation.id
+                settings.copy(
+                    characters = settings.characters.map {
+                        if (it.id == character.id) {
+                            it.copy(presenceConversationId = nextId, updatedAt = System.currentTimeMillis())
+                        } else {
+                            it
+                        }
+                    },
+                )
+            }
         }
     }
 

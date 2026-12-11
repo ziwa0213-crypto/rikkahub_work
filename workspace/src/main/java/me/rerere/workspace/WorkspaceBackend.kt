@@ -60,6 +60,8 @@ interface WorkspaceBackend {
         cwd: String,
         timeoutMillis: Long,
         stdin: ByteArray?,
+        temporaryMounts: List<WorkspaceBindMount> = emptyList(),
+        commandPathEntries: List<String> = emptyList(),
     ): WorkspaceCommandResult
 
     /** 在后台启动命令并立即返回, [cwd] 为相对文件区的路径; 只在支持 [WorkspaceCapabilities.backgroundShell] 的环境可用 */

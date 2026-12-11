@@ -23,7 +23,7 @@ class CharacterPresenceCoreTest {
 
     @Test fun `capture sampling stays in the specified probability band`() {
         val random = SecureRandom()
-        val hits = (0 until 10_000).count { shouldCapture(random) }
+        val hits = (0 until 10_000).count { shouldCapture(random, 50) }
         assertTrue("unexpected sample rate $hits", hits in 4_500..5_500)
     }
 
@@ -35,20 +35,25 @@ class CharacterPresenceCoreTest {
         assertEquals(1000, drawTarget(PresenceConfig(dailyMin = 2000, dailyMax = -1), random))
         assertEquals(0, screenshotDailyLimit(PresenceConfig(screenshotDailyMax = -1)))
         assertEquals(1000, screenshotDailyLimit(PresenceConfig(screenshotDailyMax = 5000)))
-        assertEquals(0L, presenceMinGapMillis(PresenceConfig(minGapMinutes = -1)))
-        assertEquals(10_080L * 60_000L, presenceMinGapMillis(PresenceConfig(minGapMinutes = 20_000)))
+        assertFalse(shouldCapture(random, -1))
+        assertTrue(shouldCapture(random, 200))
     }
 
-    @Test fun `generated slots ignore legacy active period and honor quiet period and minimum gap`() {
-        val cfg = PresenceConfig(dailyMin = 4, dailyMax = 4, minGapMinutes = 35,
+    @Test fun `generated slots cover the whole day and clamp consecutive maximum gaps`() {
+        val day = LocalDate.of(2026, 12, 7)
+        val cfg = PresenceConfig(minGapMinutes = 10080, maxGapMinutes = 60,
             activeStartMinutes = 1000, activeEndMinutes = 500,
-            quietStartMinutes = 13 * 60, quietEndMinutes = 14 * 60)
-        val slots = generateSlots(cfg, LocalDate.of(2026, 12, 7), 4, SecureRandom())
-        assertEquals(4, slots.size)
-        val minutes = slots.map { Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).let { z -> z.hour * 60 + z.minute } }
-        assertTrue(minutes.all { it in 0 until 1440 && it !in 780 until 840 })
-        assertTrue(slots.zipWithNext().all { (a, b) -> b - a >= 35 * 60_000L })
-        assertTrue(generateSlots(cfg.copy(minGapMinutes = 1440), LocalDate.of(2026, 12, 7), 5, SecureRandom()).size <= 1)
+            quietStartMinutes = 0, quietEndMinutes = 1439)
+        val random = object : SecureRandom() { override fun nextInt(bound: Int) = bound - 1 }
+        val slots = generateSlots(cfg, day, 10, random)
+        assertEquals(10, slots.size)
+        assertTrue(slots.zipWithNext().all { (a, b) -> b >= a && b - a <= 60 * 60_000L })
+        val free = generateSlots(cfg.copy(maxGapMinutes = 0), day, 10, random)
+        assertEquals(10, free.size)
+        assertTrue(free.zipWithNext().any { (a, b) -> b - a > 60 * 60_000L })
+        assertTrue(slots.all { isQuiet(cfg, Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).let { z -> z.hour * 60 + z.minute }) })
+        assertEquals(slots, generateSlots(cfg.copy(minGapMinutes = 0, quietStartMinutes = 0,
+            quietEndMinutes = 0, activeStartMinutes = 0, activeEndMinutes = 1439), day, 10, random))
     }
 
     @Test fun `available windows remove cross-day and same-day quiet intervals`() {
@@ -107,7 +112,10 @@ class CharacterPresenceCoreTest {
                 }
                 val times = generateSlots(config, day, 20, SecureRandom())
                 assertEquals(20, times.size)
-                assertTrue(times.all { time -> windows.any { time in it } })
+                val zone = java.time.ZoneId.systemDefault()
+                val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                assertTrue(times.all { it in start until end })
             }
         } finally {
             java.util.TimeZone.setDefault(previous)

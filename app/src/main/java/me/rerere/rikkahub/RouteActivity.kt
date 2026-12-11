@@ -180,6 +180,7 @@ import me.rerere.rikkahub.ui.pages.setting.SettingBrowserCookiesPage
 import me.rerere.rikkahub.ui.pages.setting.SettingMediaPage
 import me.rerere.rikkahub.ui.pages.setting.SettingMediaProviderDetailPage
 import me.rerere.rikkahub.ui.pages.setting.SettingSpeechPage
+import me.rerere.rikkahub.ui.pages.setting.ShizukuPage
 import me.rerere.rikkahub.ui.pages.setting.SettingWebPage
 import me.rerere.rikkahub.ui.pages.quickstart.QuickStartPage
 import me.rerere.rikkahub.ui.pages.share.handler.ShareHandlerPage
@@ -844,6 +845,7 @@ class RouteActivity : ComponentActivity() {
                                 SettingFilesPage()
                             }
 
+                            entry<Screen.Shizuku> { ShizukuPage() }
                             entry<Screen.SettingWeb> {
                                 SettingWebPage()
                             }
@@ -1156,6 +1158,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object SettingFiles : Screen
+
+    @Serializable
+    data object Shizuku : Screen
 
     @Serializable
     data object SettingWeb : Screen

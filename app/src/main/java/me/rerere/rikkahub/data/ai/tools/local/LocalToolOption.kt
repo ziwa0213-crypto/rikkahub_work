@@ -53,4 +53,12 @@ sealed class LocalToolOption {
     @Serializable
     @SerialName("phone_use")
     data object PhoneUse : LocalToolOption()
+
+    @Serializable
+    @SerialName("presence_now")
+    data object PresenceNow : LocalToolOption()
+
+    @Serializable
+    @SerialName("presence_notifications")
+    data object PresenceNotifications : LocalToolOption()
 }

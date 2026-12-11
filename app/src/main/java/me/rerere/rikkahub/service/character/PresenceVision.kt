@@ -17,7 +17,11 @@ import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.phoneuse.PhoneUseManager
 import java.security.SecureRandom
 
-internal fun shouldCapture(random: SecureRandom): Boolean = random.nextInt(100) < 30 + random.nextInt(41)
+internal fun shouldCapture(random: SecureRandom, probability: Int): Boolean = when (probability.coerceIn(0, 100)) {
+    0 -> false
+    100 -> true
+    else -> random.nextInt(100) < probability
+}
 
 /** JPEG/data URL never touches the file system or the OCR transformer's disk cache. */
 class PresenceVision(
@@ -25,7 +29,8 @@ class PresenceVision(
     private val providers: ProviderManager,
     private val usage: UsageRecorder
 ) {
-    fun isAvailable(): Boolean = PhoneUseManager.isSupported && phone.controller.value != null
+    fun isAvailable(): Boolean = PhoneUseManager.isSupported && (phone.controller.value != null ||
+        me.rerere.rikkahub.service.shizuku.ShizukuBridge.enabled("screenshot"))
 
     suspend fun describe(
         settings: Settings,
@@ -34,11 +39,10 @@ class PresenceVision(
         onCaptured: suspend () -> Boolean = { true },
     ): String? {
         if (!isAvailable()) return null
-        val controller = phone.controller.value ?: return null
         val model = settings.findModelById(settings.ocrModelId) ?: return null
         val setting = model.findProvider(settings.providers) ?: return null
         return try {
-            val bytes = controller.screenshot(1280)
+            val bytes = phone.currentController(allowShizuku = true)?.screenshot(1280) ?: return null
             if (!onCaptured()) return null
             val data = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
             val length = if (explicit) maxChars.coerceIn(200, 800) else 200

@@ -88,6 +88,7 @@ internal fun buildPhoneUseTool(
     isFloatingWindowOn: () -> Boolean,
     isCheckedInSystem: () -> Boolean,
     isSelfInForeground: suspend () -> Boolean = ::isAppInForeground,
+    allowShizuku: Boolean = false,
 ): Tool {
     val session = PhoneUseSession(
         ownPackageName,
@@ -96,6 +97,7 @@ internal fun buildPhoneUseTool(
         isFloatingWindowOn,
         isCheckedInSystem,
         isSelfInForeground,
+        allowShizuku,
     )
     return Tool(
         name = PHONE_USE_TOOL_NAME,
@@ -176,6 +178,7 @@ private class PhoneUseSession(
     private val isFloatingWindowOn: () -> Boolean,
     private val isCheckedInSystem: () -> Boolean,
     private val isSelfInForeground: suspend () -> Boolean,
+    private val allowShizuku: Boolean,
 ) {
     // 模型可能一次发出多个调用，手势和元素编号都依赖顺序
     private val mutex = Mutex()
@@ -201,7 +204,7 @@ private class PhoneUseSession(
             "The background floating window is turned off, so the user cannot watch or stop you. " +
                 "Ask them to turn it on in Settings > Notifications (and grant the overlay permission) first."
         }
-        val controller = manager.controller.value ?: awaitController()
+        val controller = manager.currentController(allowShizuku) ?: awaitController()
         when (val action = params.string("action") ?: error("action is required")) {
             "list_apps" -> text(
                 controller.listApps()

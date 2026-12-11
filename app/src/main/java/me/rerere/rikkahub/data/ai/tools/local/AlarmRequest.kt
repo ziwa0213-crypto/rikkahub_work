@@ -46,6 +46,7 @@ internal suspend fun dispatchAlarmRequest(
     backgroundRestricted: Boolean = false,
     backgroundLaunch: Boolean = backgroundRestricted,
     readNextAlarm: () -> Long? = { null },
+    preferred: suspend (AlarmRequest) -> Boolean = { false },
     launch: (AlarmRequest) -> Unit,
 ): JsonObject {
     fun nextAlarm(): Result<Long?> = try {
@@ -57,8 +58,11 @@ internal suspend fun dispatchAlarmRequest(
     }
 
     val before = if (request.durationSeconds == null) nextAlarm() else Result.success(null)
+    val privilegedLaunch = try { preferred(request) }
+    catch (error: CancellationException) { throw error }
+    catch (_: Exception) { false }
     try {
-        launch(request)
+        if (!privilegedLaunch) launch(request)
     } catch (error: CancellationException) {
         throw error
     } catch (error: RuntimeException) {
@@ -76,7 +80,7 @@ internal suspend fun dispatchAlarmRequest(
                 it.hour == request.hour && it.minute == request.minute
             }
     } else false
-    if (backgroundRestricted && !verified) return alarmBackgroundBlocked()
+    if (backgroundRestricted && !privilegedLaunch && !verified) return alarmBackgroundBlocked()
 
     return buildJsonObject {
         put("success", true)

@@ -14,13 +14,39 @@ import org.koin.core.component.get
 import kotlin.uuid.Uuid
 
 internal fun buildPresenceNowTool(characterId: Uuid, context: Context, settingsStore: SettingsStore): Tool =
-    buildPresenceTools(characterId).first()
+    buildIndependentPresenceNow(characterId)
 
 internal fun buildPresenceTools(characterId: Uuid): List<Tool> = buildPresenceTools { kind, argument ->
     PresenceToolRuntime.get<CharacterPresenceRuntime>().readPresence(characterId, kind, argument)
 }
 
-internal fun buildPresenceTools(read: suspend (PresenceRead, Int) -> JsonObject): List<Tool> {
+internal fun buildAutomaticPresenceTools(characterId: Uuid): List<Tool> = buildPresenceToolDefinitions(
+    read = { kind, argument, _ ->
+        PresenceToolRuntime.get<CharacterPresenceRuntime>().readPresence(characterId, kind, argument)
+    },
+    kinds = setOf(PresenceRead.MEDIA, PresenceRead.SCREEN, PresenceRead.SCREENSHOT),
+)
+
+internal fun buildIndependentPresenceNow(characterId: Uuid): Tool = buildIndependentPresenceTools(characterId)
+    .first { it.name == "presence_now" }
+
+internal fun buildIndependentPresenceNotifications(characterId: Uuid): Tool = buildIndependentPresenceTools(characterId)
+    .first { it.name == "presence_notifications" }
+
+private fun buildIndependentPresenceTools(characterId: Uuid): List<Tool> = buildPresenceToolDefinitions(
+    read = { kind, argument, _ ->
+        PresenceToolRuntime.get<CharacterPresenceRuntime>().readPresence(characterId, kind, argument, independent = true)
+    },
+    kinds = setOf(PresenceRead.NOW, PresenceRead.NOTIFICATIONS),
+)
+
+internal fun buildPresenceTools(read: suspend (PresenceRead, Int) -> JsonObject): List<Tool> =
+    buildPresenceToolDefinitions(read = { kind, argument, _ -> read(kind, argument) })
+
+private fun buildPresenceToolDefinitions(
+    read: suspend (PresenceRead, Int, Boolean) -> JsonObject,
+    kinds: Set<PresenceRead> = PresenceRead.entries.toSet(),
+): List<Tool> {
     fun tool(name: String, kind: PresenceRead, description: String, parameter: String? = null, default: Int = 0, min: Int = 0, max: Int = 0) = Tool(
         name = name,
         description = description.trimIndent().replace("\n", " "),
@@ -35,7 +61,7 @@ internal fun buildPresenceTools(read: suspend (PresenceRead, Int) -> JsonObject)
                 ?.takeUnless { it.isString }?.content?.toBigIntegerOrNull()
                 ?.coerceIn(min.toBigInteger(), max.toBigInteger())?.toInt() ?: default
             val result = if (args !is JsonObject) presenceUnavailable("invalid_arguments")
-            else read(kind, if (parameter == null) 0 else value.coerceIn(min, max))
+            else read(kind, if (parameter == null) 0 else value.coerceIn(min, max), kind in setOf(PresenceRead.NOW, PresenceRead.NOTIFICATIONS))
             listOf(UIMessagePart.Text(result.toString()))
         },
     )
@@ -67,7 +93,16 @@ internal fun buildPresenceTools(read: suspend (PresenceRead, Int) -> JsonObject)
             screen is in use. The image is sent to the OCR model configured in settings and
             is never saved. Use only when the user explicitly asks you to look at their screen.
         """, "max_chars", 500, 200, 800),
-    )
+    ).filter { tool ->
+        when (tool.name) {
+            "presence_now" -> PresenceRead.NOW in kinds
+            "presence_notifications" -> PresenceRead.NOTIFICATIONS in kinds
+            "presence_media" -> PresenceRead.MEDIA in kinds
+            "presence_screen" -> PresenceRead.SCREEN in kinds
+            "presence_screenshot" -> PresenceRead.SCREENSHOT in kinds
+            else -> false
+        }
+    }
 }
 
 private object PresenceToolRuntime : KoinComponent

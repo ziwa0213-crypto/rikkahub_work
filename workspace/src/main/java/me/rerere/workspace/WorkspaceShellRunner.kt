@@ -44,6 +44,8 @@ data class WorkspaceShellContext(
     val stdin: ByteArray? = null,
     val bindMounts: List<WorkspaceBindMount> = emptyList(),
     val shellCompatibilityMode: Boolean = false,
+    /** Short-lived command helpers exposed only to this foreground process. */
+    val commandPathEntries: List<String> = emptyList(),
 )
 
 class HostShellRunner : WorkspaceShellRunner {

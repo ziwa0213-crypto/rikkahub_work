@@ -86,6 +86,7 @@ class RikkaHubApp : Application() {
             workManagerFactory()
             modules(appModule, viewModelModule, dataSourceModule, repositoryModule)
         }
+        me.rerere.rikkahub.service.shizuku.ShizukuBridge.settingsProvider = { get<SettingsStore>() }
         me.rerere.rikkahub.service.pulse.PulseShizuku.start()
         this.createNotificationChannel()
 

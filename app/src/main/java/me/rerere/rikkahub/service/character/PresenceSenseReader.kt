@@ -14,7 +14,8 @@ internal enum class PresenceRead { NOW, NOTIFICATIONS, MEDIA, SCREEN, SCREENSHOT
 /** Device access lives behind this boundary so privacy gates run before any content is read. */
 internal interface PresenceSenseSource {
     suspend fun config(id: Uuid): PresenceConfig?
-    fun foregroundPackage(): String?
+    suspend fun independentAllowed(id: Uuid, kind: PresenceRead): Boolean = true
+    suspend fun foregroundPackage(): String?
     fun sensitive(config: PresenceConfig, packageName: String?): Boolean
     fun screen(): String
     fun foregroundPermission(): Boolean
@@ -22,7 +23,7 @@ internal interface PresenceSenseSource {
     fun notifications(config: PresenceConfig, limit: Int): List<CharacterNotification>
     fun media(): PresenceMedia?
     suspend fun lastChatAt(id: Uuid): Long?
-    fun sampleScreenshot(): Boolean
+    fun sampleScreenshot(config: PresenceConfig): Boolean
     suspend fun ensureScreenshotDay()
     fun screenshotUsed(id: Uuid): Int
     fun screenshotAvailable(): Boolean
@@ -46,8 +47,12 @@ internal class PresenceSenseReader(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val screenshotMutex = Mutex()
-    suspend fun read(id: Uuid, kind: PresenceRead, argument: Int = 0): JsonObject {
-        val cfg = source.config(id)?.takeIf { it.enabled } ?: return presenceUnavailable("settings_changed")
+    suspend fun read(id: Uuid, kind: PresenceRead, argument: Int = 0, independent: Boolean = false): JsonObject {
+        if (independent && !source.independentAllowed(id, kind)) return presenceUnavailable("settings_changed")
+        val cfg = source.config(id) ?: return presenceUnavailable("settings_changed")
+        if ((!cfg.enabled && !independent) ||
+            (independent && kind !in setOf(PresenceRead.NOW, PresenceRead.NOTIFICATIONS))
+        ) return presenceUnavailable("settings_changed")
         val pkg = source.foregroundPackage()
         if (source.sensitive(cfg, pkg)) return paused()
         val value = when (kind) {
@@ -58,7 +63,7 @@ internal class PresenceSenseReader(
             PresenceRead.SCREENSHOT -> screenshot(id, cfg, pkg, argument.coerceIn(200, 800), true)
         }
         // OCR and database reads suspend: never return a stale result after revocation or a sensitive-app switch.
-        if (source.config(id) != cfg) return presenceUnavailable("settings_changed")
+        if (source.config(id) != cfg || (independent && !source.independentAllowed(id, kind))) return presenceUnavailable("settings_changed")
         if (source.sensitive(cfg, source.foregroundPackage())) return paused()
         return value
     }
@@ -117,13 +122,13 @@ internal class PresenceSenseReader(
         if (!cfg.screenshotEnabled) return presenceUnavailable("screenshot_disabled")
         if (pkg == null || pkg !in cfg.screenshotWhitelist) return presenceUnavailable("app_not_whitelisted")
         if (source.screen() != "in_use") return presenceUnavailable("screen_not_in_use")
-        if (!explicit && !source.sampleScreenshot()) return presenceUnavailable("not_sampled")
+        if (!explicit && !source.sampleScreenshot(cfg)) return presenceUnavailable("not_sampled")
         return screenshotMutex.withLock {
             source.ensureScreenshotDay()
             if (source.config(id) != cfg) return@withLock presenceUnavailable("settings_changed")
             if (source.screenshotUsed(id) >= screenshotDailyLimit(cfg)) return@withLock presenceUnavailable("daily_limit")
             if (!source.screenshotAvailable()) return@withLock presenceUnavailable("no_accessibility")
-            fun screenAllowed() = source.foregroundPackage() == pkg && source.screen() == "in_use" && !source.sensitive(cfg, pkg)
+            suspend fun screenAllowed() = source.foregroundPackage() == pkg && source.screen() == "in_use" && !source.sensitive(cfg, pkg)
             if (!screenAllowed()) return@withLock presenceUnavailable("screen_changed")
             val text = source.screenshot(id, cfg, maxChars, explicit) {
                 val allowed = source.config(id) == cfg && screenAllowed()

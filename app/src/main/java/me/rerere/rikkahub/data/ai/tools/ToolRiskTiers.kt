@@ -25,6 +25,14 @@ private val HITL_TOOLS = setOf("ask_user")
 private val ALWAYS_CONFIRM_TOOLS = setOf("send_sms")
 
 private val TIERS: Map<String, (JsonElement) -> ToolTier> = mapOf(
+    "shizuku_force_stop" to { _ -> ToolTier.L3_REWRITE },
+    "shizuku_kill_all" to { _ -> ToolTier.L3_REWRITE },
+    "shizuku_settings_put" to { _ -> ToolTier.L3_REWRITE },
+    "shizuku_install_apk" to { _ -> ToolTier.L3_REWRITE },
+    "shizuku_uninstall_apk" to { _ -> ToolTier.L3_REWRITE },
+    "shizuku_screen_record" to { _ -> ToolTier.L3_REWRITE },
+    "shizuku_wifi" to { _ -> ToolTier.L3_REWRITE },
+    "shizuku_dumpsys" to { _ -> ToolTier.L0_READ },
     "read_notifications" to { _ -> ToolTier.L0_READ },
     "read_sms" to { _ -> ToolTier.L0_READ },
     "send_sms" to { _ -> ToolTier.L3_REWRITE },

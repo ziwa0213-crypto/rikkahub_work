@@ -6,6 +6,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed class UIMessageAnnotation {
     @Serializable
+    @SerialName("presence_initiated")
+    data object PresenceInitiated : UIMessageAnnotation()
+
+    @Serializable
     @SerialName("group_sender")
     data class GroupSender(val memberId: String, val memberName: String) : UIMessageAnnotation()
 

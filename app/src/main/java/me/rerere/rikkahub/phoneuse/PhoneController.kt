@@ -53,7 +53,7 @@ interface PhoneController {
      * 屏幕上所有可见窗口所属的应用，和 [captureScreen] 读取的窗口范围一致，不算本应用自己的悬浮窗。
      * 分屏或下拉通知栏时不止一个；只用来判断屏幕上有谁，不影响元素编号
      */
-    fun visiblePackages(): Set<String>
+    suspend fun visiblePackages(): Set<String>
 
     /** 读取当前屏幕上的元素，不包含本应用自己的悬浮窗 */
     suspend fun captureScreen(): PhoneScreen
@@ -71,7 +71,7 @@ interface PhoneController {
 
     fun listApps(): List<PhoneApp>
 
-    fun openApp(packageName: String): Boolean
+    suspend fun openApp(packageName: String): Boolean
 }
 
 /**
@@ -107,6 +107,13 @@ class PhoneUseManager {
 
     private val _controller = MutableStateFlow<PhoneController?>(null)
     val controller: StateFlow<PhoneController?> = _controller.asStateFlow()
+    internal var shizukuController: ShizukuPhoneController? = null
+    private var combined: PhoneController? = null
+    fun currentController(allowShizuku: Boolean = false): PhoneController? {
+        if (!allowShizuku) return controller.value
+        val privileged = shizukuController?.takeIf { it.available() } ?: return controller.value
+        return combined ?: FallbackPhoneController(privileged) { controller.value }.also { combined = it }
+    }
 
     private val _acting = MutableStateFlow(false)
 

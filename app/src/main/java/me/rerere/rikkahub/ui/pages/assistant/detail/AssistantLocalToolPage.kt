@@ -32,6 +32,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ui.toast.ToastType
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Calendar03
+import me.rerere.hugeicons.stroke.Eye
+import me.rerere.hugeicons.stroke.Notification01
 import me.rerere.hugeicons.stroke.ChartLineData01
 import me.rerere.hugeicons.stroke.ClipboardPaste
 import me.rerere.hugeicons.stroke.Clock01
@@ -107,6 +109,7 @@ internal fun AssistantLocalToolContent(
     assistant: Assistant,
     showBrowser: Boolean = true,
     showPhoneUse: Boolean = true,
+    showPresence: Boolean = false,
     onUpdate: (Assistant) -> Unit
 ) {
     val context = LocalContext.current
@@ -114,6 +117,9 @@ internal fun AssistantLocalToolContent(
     val navController = LocalNavController.current
     val settingsStore: SettingsStore = koinInject()
     val phoneUseManager: PhoneUseManager = koinInject()
+    val shizukuRevision by me.rerere.rikkahub.service.shizuku.ShizukuBridge.revisions.collectAsStateWithLifecycle()
+    val shizukuSettings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
+    val shizukuAvailable = remember(shizukuRevision, shizukuSettings.shizukuCapabilities) { phoneUseManager.currentController() != null }
     val phoneUseServiceOn = phoneUseManager.controller.collectAsStateWithLifecycle().value != null
     // 系统设置里勾选着但服务没连上：被系统停掉了，要关掉重开。从系统设置回来时重新读
     var phoneUseCheckedInSystem by remember { mutableStateOf(isPhoneUseCheckedInSystem(context)) }
@@ -157,7 +163,7 @@ internal fun AssistantLocalToolContent(
             return
         }
         // 无障碍服务还没开时带用户去系统设置，开关照常打开，开完服务就能用
-        if (enabled && option == LocalToolOption.PhoneUse && !phoneUseServiceOn) {
+        if (enabled && option == LocalToolOption.PhoneUse && !phoneUseServiceOn && !shizukuAvailable) {
             toaster.show(
                 message = if (phoneUseServiceStopped) restartServiceText else enableServiceText,
                 type = ToastType.Warning,
@@ -276,6 +282,20 @@ internal fun AssistantLocalToolContent(
                 title = R.string.assistant_page_local_tools_screen_time_title,
                 description = R.string.assistant_page_local_tools_screen_time_desc,
             )
+            if (showPresence) {
+                toolItem(
+                    option = LocalToolOption.PresenceNow,
+                    icon = HugeIcons.Eye,
+                    title = R.string.assistant_page_local_tools_presence_now_title,
+                    description = R.string.assistant_page_local_tools_presence_now_desc,
+                )
+                toolItem(
+                    option = LocalToolOption.PresenceNotifications,
+                    icon = HugeIcons.Notification01,
+                    title = R.string.assistant_page_local_tools_presence_notifications_title,
+                    description = R.string.assistant_page_local_tools_presence_notifications_desc,
+                )
+            }
             toolItem(
                 option = LocalToolOption.Calendar,
                 icon = HugeIcons.Calendar03,
@@ -313,7 +333,7 @@ internal fun AssistantLocalToolContent(
                         Column {
                             Text(stringResource(R.string.assistant_page_local_tools_phone_use_desc))
                             // 开了工具但服务没开时模型调用会直接报错，在这里说明原因
-                            if (LocalToolOption.PhoneUse in assistant.localTools && !phoneUseServiceOn) {
+                            if (LocalToolOption.PhoneUse in assistant.localTools && !phoneUseServiceOn && !shizukuAvailable) {
                                 Text(
                                     text = stringResource(
                                         if (phoneUseServiceStopped) {

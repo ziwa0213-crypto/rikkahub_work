@@ -1,5 +1,24 @@
 # Repository Guidelines
 
+## 当前增量：Shizuku 入口移到设置主页（2026-12-11）
+
+- 只改三处入口源码：SettingPreferencesGeneralPage删除原独立卡片；SettingPage在模型与服务分组Web服务器之后、同一CHAT/ROLE条件内加Shizuku；ShizukuPage改为CardGroupScope.ShizukuSettingsItem(context, openPage)。GROUP/PULSE隐藏，不改能力/工具/权限行为，不新增字符串。
+- 当前CardGroup.content为非Composable DSL，不能直接照任务示例调用Composable扩展；使用普通分组扩展，状态收集/LifecycleResumeEffect/key放trailingContent内，Context和导航由调用方传入。ShizukuPage函数体、shizukuStatus/openShizuku逐字节保持，未安装/未授权时原安装指引/授权请求保留。
+- 维护者已设置的版号保持，不按附件目标号自动修改；前批dirty、DB34、依赖/签名/图标/个人菜单及HEAD/index保持。只源码/JVM/格式/说明与GitHub验收，不Play/Lint/assemble/APK/AAB/ZIP、提交/推送/tag/设备/真实模型操作。
+- 本次GitHub编译/完整App JVM/SpotlessCheck全量rerun通过，1分41秒、249任务全执行；192套件/1311项（1310通过、1缺既有归档样本跳过），0失败/错误，未新增测试或运行AI/Workspace独立JVM。三语各2984键且文件不变；源码静态检查不代替四模式布局、点击和权限状态真机验收。
+- 当前入口位置以本节为准，覆盖前批“通用页顶部”描述。详见docs/shizuku-settings-entry-20261211.md；本次证据、开始前快照与仅本次增量回滚补丁见artifacts/shizuku-entry-20261211-6432jq6s/，不覆盖前批证据。
+
+## 当前增量：角色感知合集与 Shizuku 高级能力（2026-12-11）
+
+- 合并「角色感知-20261209-合集」02～07及「Shizuku高级能力工具-20261210」，01已发布沿用。HEAD `b3b781190b7777a5093644101c622e2f78c0d677`，维护者当前源码 `3.3.4-work.4 / 217`、DB34不改；仅源码/JVM/格式/说明及GitHub验收。版本/构建/ZIP/上传由桌面菜单处理；不Play/Lint/assemble/AAB/ZIP、提交/推送/tag/发布或设备/真实模型操作。
+- 本批覆盖旧最小间隔、免打扰硬过滤、检查点默认显示和Shizuku旧优先级：maxGapMinutes默认1440、0不限、上限1440，autoMaxGap默认false；旧minGap只留字段不读。全天分层随机排期，不扣quiet、次数优先不增点；以调整后的前一点钳最大间隔，不保证实际开口间隔。柔性quiet按亮屏起点判断。推荐1440/dailyMax，5次为288；自动使用最新配置差量更新。夜间晨间跨日恢复/启动自愈，息屏延迟原门禁保持。
+- 主动消息持久注解presence_initiated，ROLE请求副本幂等加主动前缀，不改库存文本、不伪造user。截图概率默认50，显式工具不抽样；新角色300字/1～3段与自主1～3句限制删除，旧自定义提示/脉搏简洁要求保留。WORK/ROLE压缩提示拆分、两入口共用，midTurn保已做/剩余/下一步。两个本地只读工具presence_now/notifications不依赖总开关，默认开启，presenceToolsMigrated只补旧角色一次；子开关/敏感/白名单保持，自主轮不注册。检查点实验显示默认false。
+- presenceConversationId默认null，自主默认>recent>new，busy跳过、owner核验排group/pulse；长按设/取消默认，统一删除清引用。新建/导入/助手转角色不继承。v8生成前used与lastSpokeAt原子提交、同日回滚、取消传播、写锁内数据库三态确认保持，无reserved/attempt表/重启对账；本批不再按minGap拒绝claim。
+- Shizuku公共逐能力开关默认全关，优先Shizuku、普通失败回原通道一次、取消不回落，中文输入始终无障碍，跨树索引映射；原版/Plus状态监听。8高级工具只WORK/ROLE普通轮，dumpsys显式L0、其余L3、执行复核；安装卸载共key，secure首批无白名单。APK/录屏仅绑定本地FILES，锁内打开APK流、finally清tmp；结构argv白名单、双管道有界排空、stdin128MiB/timeout240s/取消destroy。
+- 前台容器shell独立loopback端口/256bit token/helper，argc+NUL协议有界，动态复核actor/entity/能力，撤权或截断非零，finally关闭；PRoot临时只读挂载+PATH、不写共享rootfs、不嵌套生命周期锁。GROUP/PULSE/自主轮/SSH无桥。PulseShizuku改公共薄封装，Doze新增公共doze开关默认关；不能宣称脉搏完全无变化，PulseRuntime/Scheduler/Inbox三文件保持。
+- 最终GitHub编译/App+AI+Workspace JVM/SpotlessCheck全量rerun通过，1分30秒、260任务全执行；263套件/1841项（1840过/1缺既有归档样本跳过），0失败/错误，App相对前批+40、Workspace+1。三语各2984、各+40、集合/占位符一致；94保护文件与HEAD相同、三receiver未导出、HEAD/index保持。最终权威日志verify-complete.log，中途失败不算成功；无本批提交hash。
+- 实施/取舍/真机清单见`docs/character-presence-bundle-20261211.md`；根DELIVERY/交付说明/CHANGES/FEATURES同步，证据与文件hash/回滚补丁见`artifacts/presence-bundle-20261211/`。本机socket/sh夹具不代表Binder/PRoot/ROM真机通过；锁屏跨夜、审批、安装录屏、OCR和真实模型仍待维护者验收。
+
 ## 当前增量：角色感知参数与调度调整（2026-12-09）
 
 - 在干净 HEAD `4abcc12ec864c5dca6d0e9938c70b6aa6a1e3f0b` 上叠加参数/概率/息屏延迟/全选/免打扰调整，实际源码为维护者设置的 `3.3.4-work.3 / 216`、DB34；本批不改版号。继续仅源码/JVM/格式/说明与 GitHub 验收，版本/构建/ZIP/上传由维护者桌面菜单处理，不 Play/Lint/assemble/AAB/ZIP、提交/推送/tag/发布或设备/真实模型操作。

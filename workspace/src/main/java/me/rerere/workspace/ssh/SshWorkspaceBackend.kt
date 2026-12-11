@@ -4,6 +4,7 @@ import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.SftpATTRS
 import com.jcraft.jsch.SftpException
 import me.rerere.workspace.WorkspaceBackend
+import me.rerere.workspace.WorkspaceBindMount
 import me.rerere.workspace.WorkspaceCommandResult
 import me.rerere.workspace.WorkspaceConfig
 import me.rerere.workspace.WorkspaceFileEntry
@@ -163,7 +164,12 @@ class SshWorkspaceBackend(
         cwd: String,
         timeoutMillis: Long,
         stdin: ByteArray?,
+        temporaryMounts: List<WorkspaceBindMount>,
+        commandPathEntries: List<String>,
     ): WorkspaceCommandResult {
+        require(temporaryMounts.isEmpty() && commandPathEntries.isEmpty()) {
+            "Temporary local command helpers are not available in SSH workspaces"
+        }
         val workingDir = normalizeAbsolute(layout.absolutePath(WorkspaceStorageArea.FILES, cwd))
         return pool.use(id, config, retry = false) { connection ->
             connection.ensureDir(workspaceDir)

@@ -38,7 +38,7 @@ class PresenceToolsTest {
         var afterRead: suspend () -> Unit = {}
         var afterCapture: suspend () -> Unit = {}
         override suspend fun config(id: Uuid) = cfg
-        override fun foregroundPackage() = pkg
+        override suspend fun foregroundPackage() = pkg
         override fun sensitive(config: PresenceConfig, packageName: String?) = blocked
         override fun screen() = screenState
         override fun foregroundPermission() = permission
@@ -49,7 +49,7 @@ class PresenceToolsTest {
         }
         override fun media(): PresenceMedia? { contentReads++; return playing }
         override suspend fun lastChatAt(id: Uuid): Long { contentReads++; afterRead(); return 11_880_000L }
-        override fun sampleScreenshot(): Boolean { sampleCalls++; return sampled }
+        override fun sampleScreenshot(config: PresenceConfig): Boolean { sampleCalls++; return sampled }
         override suspend fun ensureScreenshotDay() {}
         override fun screenshotUsed(id: Uuid) = screenshotCount
         override fun screenshotAvailable() = accessible

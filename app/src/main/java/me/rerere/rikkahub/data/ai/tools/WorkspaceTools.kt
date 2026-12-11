@@ -15,6 +15,8 @@ import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.service.BackgroundShellManager
 import me.rerere.rikkahub.service.BackgroundShellTask
+import me.rerere.rikkahub.service.shizuku.ShizukuExecSession
+import me.rerere.workspace.WorkspaceBindMount
 import me.rerere.rikkahub.utils.generateUnifiedDiff
 import me.rerere.workspace.WorkspaceCapabilities
 import me.rerere.workspace.WorkspaceFileEntry
@@ -27,12 +29,13 @@ import kotlin.uuid.Uuid
 private const val SHELL_TIMEOUT_MAX_SECONDS = 600L
 private const val MAX_READ_FILE_BYTES = 8L * 1024 * 1024
 
-suspend fun createWorkspaceTools(
+internal suspend fun createWorkspaceTools(
     workspaceId: String?,
     workspaceRepository: WorkspaceRepository,
     cwd: String? = null,
     conversationId: Uuid? = null,
     backgroundShellManager: BackgroundShellManager? = null,
+    shizukuSession: (suspend () -> ShizukuExecSession?)? = null,
 ): List<Tool> {
     if (workspaceId.isNullOrBlank()) return emptyList()
     val layout = workspaceRepository.layout(workspaceId) ?: return emptyList()
@@ -50,7 +53,7 @@ suspend fun createWorkspaceTools(
             add(createWriteFileTool(workspaceId, layout, workspaceRepository))
             add(createEditFileTool(workspaceId, layout, workspaceRepository))
         }
-        add(createShellTool(workspaceId, layout, workspaceRepository, shellCwd, background))
+        add(createShellTool(workspaceId, layout, workspaceRepository, shellCwd, background, shizukuSession))
         if (background != null) {
             add(createShellOutputTool(background))
             add(createShellKillTool(background))
@@ -213,6 +216,7 @@ private fun createShellTool(
     workspaceRepository: WorkspaceRepository,
     defaultCwd: String? = null,
     background: BackgroundShell? = null,
+    shizukuSession: (suspend () -> ShizukuExecSession?)? = null,
 ) = Tool(
     name = "workspace_shell",
     description = buildString {
@@ -230,6 +234,7 @@ private fun createShellTool(
             )
         }
         append("Requires Rootfs to be installed and ready.")
+        if (shizukuSession != null) append(" This foreground command can use shizuku-exec with enabled, allowlisted Android commands; APK and MP4 paths must be inside ${layout.workspaceDir}.")
     },
     parameters = {
         InputSchema.Obj(
@@ -294,7 +299,13 @@ private fun createShellTool(
                 ?.coerceIn(1L, SHELL_TIMEOUT_MAX_SECONDS)
                 ?.times(1_000L)
                 ?: WorkspaceManager.DEFAULT_COMMAND_TIMEOUT_MS
-            val result = workspaceRepository.executeCommand(workspaceId, command, cwd, timeoutMillis)
+            val bridge = shizukuSession?.invoke()
+            val result = try {
+                workspaceRepository.executeCommand(workspaceId, command, cwd, timeoutMillis,
+                    temporaryMounts = bridge?.let { listOf(WorkspaceBindMount(it.directory, it.guestPath, writable = false)) }.orEmpty(),
+                    commandPathEntries = bridge?.let { listOf(it.guestPath) }.orEmpty(),
+                )
+            } finally { bridge?.close() }
             buildJsonObject {
                 put("exitCode", result.exitCode)
                 put("stdout", result.stdout)

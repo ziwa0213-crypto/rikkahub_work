@@ -9,6 +9,8 @@ data class PresenceConfig(
     val dailyMax: Int = 5,
     val hitProbability: Int = 100,
     val minGapMinutes: Int = 90,
+    val maxGapMinutes: Int = 1440,
+    val autoMaxGap: Boolean = false,
     val activeStartMinutes: Int = 480,
     val activeEndMinutes: Int = 1380,
     val quietStartMinutes: Int = 1380,
@@ -28,5 +30,6 @@ data class PresenceConfig(
     val screenshotEnabled: Boolean = false,
     val screenshotWhitelist: Set<String> = emptySet(),
     val screenshotDailyMax: Int = 2,
+    val screenshotProbability: Int = 50,
     val moodEnabled: Boolean = false,
 )

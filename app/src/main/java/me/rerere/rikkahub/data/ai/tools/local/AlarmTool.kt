@@ -16,7 +16,7 @@ import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
 
-internal fun buildAlarmTool(context: Context): Tool = Tool(
+internal fun buildAlarmTool(context: Context, allowShizuku: Boolean = false): Tool = Tool(
     name = "set_alarm",
     description = "Request a system alarm or countdown timer. Alarms require hour and minute; timers require duration_seconds (1–86400). " +
         "Works in the background when the system allows background launches; otherwise the result says background_blocked. " +
@@ -46,6 +46,19 @@ internal fun buildAlarmTool(context: Context): Tool = Tool(
                     !visible && !Settings.canDrawOverlays(appContext),
                 backgroundLaunch = !visible,
                 readNextAlarm = { alarmManager?.nextAlarmClock?.triggerTime },
+                preferred = { alarm ->
+                    val command = buildList {
+                        addAll(listOf("am", "start", "-a", if (alarm.durationSeconds != null) AlarmClock.ACTION_SET_TIMER else AlarmClock.ACTION_SET_ALARM))
+                        if (alarm.durationSeconds != null) addAll(listOf("--ei", AlarmClock.EXTRA_LENGTH, alarm.durationSeconds.toString()))
+                        else {
+                            addAll(listOf("--ei", AlarmClock.EXTRA_HOUR, alarm.hour.toString()))
+                            addAll(listOf("--ei", AlarmClock.EXTRA_MINUTES, alarm.minute.toString()))
+                        }
+                        addAll(listOf("--ez", AlarmClock.EXTRA_SKIP_UI, "true"))
+                        alarm.label?.let { addAll(listOf("--es", AlarmClock.EXTRA_MESSAGE, it)) }
+                    }
+                    allowShizuku && me.rerere.rikkahub.service.shizuku.ShizukuBridge.execText(command) != null
+                },
             ) { alarm ->
                 val intent = Intent(if (alarm.durationSeconds != null) AlarmClock.ACTION_SET_TIMER else AlarmClock.ACTION_SET_ALARM).apply {
                     if (alarm.durationSeconds != null) putExtra(AlarmClock.EXTRA_LENGTH, alarm.durationSeconds)

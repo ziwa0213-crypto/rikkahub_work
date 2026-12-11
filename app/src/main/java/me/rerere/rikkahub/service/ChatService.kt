@@ -630,9 +630,14 @@ class ChatService(
                 return@withSession SpeakResult.NotCommitted
             } ?: return@withSession SpeakResult.NotCommitted
             if (generated.silent) return@withSession SpeakResult.Committed(null)
+            val annotated = generated.copy(
+                response = generated.response.copy(
+                    annotations = generated.response.annotations + UIMessageAnnotation.PresenceInitiated,
+                ),
+            )
             currentCoroutineContext().ensureActive()
-            when (persistCharacterPresenceTurn(session, generated)) {
-                is PresenceCommit.Committed -> SpeakResult.Committed(generated.response)
+            when (persistCharacterPresenceTurn(session, annotated)) {
+                is PresenceCommit.Committed -> SpeakResult.Committed(annotated.response)
                 PresenceCommit.NotCommitted -> SpeakResult.NotCommitted
                 PresenceCommit.Unknown -> SpeakResult.Unknown
             }
@@ -1840,7 +1845,12 @@ class ChatService(
             assistantOverride = member?.toAssistant(checkNotNull(group)),
             memoryScope = group?.let { "grp:" + it.id + ":" + conversation.id },
             mode = conversation.assistantMode(settings))
-        val prompt = buildCompressPrompt(additionalPrompt, Locale.getDefault().displayName, midTurn)
+        val prompt = buildCompressPrompt(
+            additionalPrompt = additionalPrompt,
+            locale = Locale.getDefault().displayName,
+            midTurn = midTurn,
+            roleMode = turn.character != null,
+        )
         turn.stTurn?.captureHistory(conversation.currentMessages)
         val summary = try { requestFactory.generateCompressionSummary(
             turn = turn,
@@ -2144,6 +2154,11 @@ class ChatService(
         }
         sessionManager.removeIfIdle(session)
         draftStore.discard(conversationId)
+        settingsStore.update { latest ->
+            if (latest.characters.none { it.presenceConversationId == conversationId }) latest else latest.copy(
+                characters = latest.characters.map { if (it.presenceConversationId == conversationId) it.copy(presenceConversationId = null) else it },
+            )
+        }
         _conversationDeletedFlow.emit(conversationId)
         // 后台命令随会话一起终止, 撤销删除也不会恢复; 终止要等宽限期, 不阻塞删除
         appScope.launch { backgroundShellManager.killConversation(conversationId) }

@@ -477,6 +477,15 @@ fun ChatDrawerContent(
                     onPin = {
                         vm.updatePinnedStatus(it)
                     },
+                    onSetDefaultPresence = if (roleMode) {
+                        { conversation -> drawerVm.setDefaultPresenceConversation(conversation) }
+                    } else {
+                        null
+                    },
+                    isDefaultPresence = { conversation ->
+                        settings.characters.firstOrNull { it.id == conversation.assistantId }
+                            ?.presenceConversationId == conversation.id
+                    },
                     onMoveToAssistant = if (roleMode) null else { item ->
                         conversationToMove = item
                         showMoveToAssistantSheet = true

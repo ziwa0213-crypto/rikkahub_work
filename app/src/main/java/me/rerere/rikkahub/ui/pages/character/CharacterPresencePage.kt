@@ -124,7 +124,28 @@ internal fun CharacterPresencePage(id: String) {
                     formItem { PresenceNumber(stringResource(R.string.character_presence_daily_max), config.dailyMax, 1000) { n ->
                         update { it.copy(dailyMax = n, dailyMin = it.dailyMin.coerceIn(0, n)) }
                     } }
-                    formItem { PresenceNumber(stringResource(R.string.character_presence_daily_gap), config.minGapMinutes, 10080) { n -> update { it.copy(minGapMinutes = n) } } }
+                    formItem { PresenceNumber(stringResource(R.string.character_presence_daily_gap), config.maxGapMinutes, 1440) { n -> update { it.copy(maxGapMinutes = n) } } }
+                    item(
+                        headlineContent = { Text(stringResource(R.string.character_presence_max_gap_recommend, recommendedMaxGapMinutes(config))) },
+                        trailingContent = {
+                            TextButton(onClick = {
+                                update { it.copy(maxGapMinutes = recommendedMaxGapMinutes(it)) }
+                            }) { Text(stringResource(R.string.character_presence_max_gap_apply)) }
+                        },
+                    )
+                    switchItem(
+                        checked = config.autoMaxGap,
+                        onCheckedChange = { checked ->
+                            update { current ->
+                                current.copy(
+                                    autoMaxGap = checked,
+                                    maxGapMinutes = if (checked) recommendedMaxGapMinutes(current) else current.maxGapMinutes,
+                                )
+                            }
+                        },
+                        headlineContent = { Text(stringResource(R.string.character_presence_auto_max_gap)) },
+                        supportingContent = { Text(stringResource(R.string.character_presence_auto_max_gap_desc)) },
+                    )
                     formItem { PresenceNumber(stringResource(R.string.character_entry_probability), config.hitProbability, 100) { n -> update { it.copy(hitProbability = n) } } }
                     formItem { PresenceMinute(stringResource(R.string.character_presence_quiet_start), config.quietStartMinutes) { n -> update { it.copy(quietStartMinutes = n) } } }
                     formItem { PresenceMinute(stringResource(R.string.character_presence_quiet_end), config.quietEndMinutes) { n -> update { it.copy(quietEndMinutes = n) } } }
@@ -146,6 +167,11 @@ internal fun CharacterPresencePage(id: String) {
                         item(onClick = { picker = "screenshots" }, headlineContent = { Text(stringResource(R.string.character_presence_screenshot_whitelist)) },
                             supportingContent = { Text(stringResource(R.string.character_presence_selected, config.screenshotWhitelist.size)) })
                         formItem { PresenceNumber(stringResource(R.string.character_presence_screenshot_max), config.screenshotDailyMax, 1000) { n -> update { it.copy(screenshotDailyMax = n) } } }
+                        formItem {
+                            PresenceNumber(stringResource(R.string.character_presence_screenshot_probability), config.screenshotProbability, 100) {
+                                n -> update { it.copy(screenshotProbability = n) }
+                            }
+                        }
                     }
                     switchItem(config.moodEnabled, { value -> update { cfg -> cfg.copy(moodEnabled = value) } }, headlineContent = { Text(stringResource(R.string.character_presence_mood)) })
                 }
@@ -161,7 +187,9 @@ internal fun CharacterPresencePage(id: String) {
                 CardGroup(title = { Text(stringResource(R.string.character_presence_status)) }) {
                     item(headlineContent = { Text(stringResource(R.string.character_presence_today_used, today?.used ?: 0, today?.dailyTarget ?: 0)) })
                     item(headlineContent = { Text(stringResource(R.string.character_presence_today_screenshot, today?.screenshotUsed ?: 0, config.screenshotDailyMax)) })
-                    item(headlineContent = { Text(stringResource(R.string.character_presence_next_time, next?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: stringResource(R.string.character_presence_none))) })
+                    if (settings.experimentalPresenceNextCheck) {
+                        item(headlineContent = { Text(stringResource(R.string.character_presence_next_time, next?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: stringResource(R.string.character_presence_none))) })
+                    }
                     if (BuildConfig.DEBUG) item(onClick = { runtime.triggerManualNow(owner) }, headlineContent = { Text(stringResource(R.string.character_presence_test_now)) })
                 }
             }

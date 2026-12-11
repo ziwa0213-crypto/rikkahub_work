@@ -5,6 +5,8 @@ import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.Forward02
 import me.rerere.hugeicons.stroke.Pin
 import me.rerere.hugeicons.stroke.PinOff
+import me.rerere.hugeicons.stroke.Star
+import me.rerere.hugeicons.stroke.StarOff
 import me.rerere.hugeicons.stroke.Refresh01
 import me.rerere.hugeicons.stroke.Delete01
 import androidx.compose.animation.AnimatedVisibility
@@ -87,6 +89,8 @@ fun ColumnScope.ConversationList(
     onDelete: (Conversation) -> Unit = {},
     onRegenerateTitle: (Conversation) -> Unit = {},
     onPin: (Conversation) -> Unit = {},
+    onSetDefaultPresence: ((Conversation) -> Unit)? = null,
+    isDefaultPresence: (Conversation) -> Boolean = { false },
     onMoveToAssistant: ((Conversation) -> Unit)? = null,
     onMoveToFolder: (Conversation) -> Unit = {}
 ) {
@@ -173,6 +177,8 @@ fun ColumnScope.ConversationList(
                         onDelete = onDelete,
                         onRegenerateTitle = onRegenerateTitle,
                         onPin = onPin,
+                        onSetDefaultPresence = onSetDefaultPresence,
+                        isDefaultPresence = isDefaultPresence(item.conversation),
                         onMoveToAssistant = onMoveToAssistant,
                         onMoveToFolder = onMoveToFolder,
                         modifier = Modifier.animateItem()
@@ -245,6 +251,8 @@ private fun ConversationItem(
     onDelete: (Conversation) -> Unit = {},
     onRegenerateTitle: (Conversation) -> Unit = {},
     onPin: (Conversation) -> Unit = {},
+    onSetDefaultPresence: ((Conversation) -> Unit)? = null,
+    isDefaultPresence: Boolean = false,
     onMoveToAssistant: ((Conversation) -> Unit)? = null,
     onMoveToFolder: (Conversation) -> Unit = {},
     onClick: (Conversation) -> Unit
@@ -327,6 +335,25 @@ private fun ConversationItem(
                             null
                         )
                     }
+                )
+
+                if (onSetDefaultPresence != null) DropdownMenuItem(
+                    text = {
+                        Text(stringResource(
+                            if (isDefaultPresence) {
+                                R.string.chat_page_unset_default_presence
+                            } else {
+                                R.string.chat_page_set_default_presence
+                            }
+                        ))
+                    },
+                    onClick = {
+                        onSetDefaultPresence(conversation)
+                        showDropdownMenu = false
+                    },
+                    leadingIcon = {
+                        Icon(if (isDefaultPresence) HugeIcons.StarOff else HugeIcons.Star, null)
+                    },
                 )
 
                 DropdownMenuItem(

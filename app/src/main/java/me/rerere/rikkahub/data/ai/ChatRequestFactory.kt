@@ -44,6 +44,7 @@ import me.rerere.rikkahub.data.ai.transformers.GroupSpeakerTransformer
 import me.rerere.rikkahub.data.ai.transformers.OcrTransformer
 import me.rerere.rikkahub.data.ai.transformers.OutputMessageTransformer
 import me.rerere.rikkahub.data.ai.transformers.PlaceholderTransformer
+import me.rerere.rikkahub.data.ai.transformers.PresenceHistoryTransformer
 import me.rerere.rikkahub.data.ai.transformers.PromptInjectionTransformer
 import me.rerere.rikkahub.data.ai.transformers.RegexOutputTransformer
 import me.rerere.rikkahub.data.ai.transformers.TemplateTransformer
@@ -404,14 +405,21 @@ class ChatRequestFactory(
             val effectiveMessages = messages.forProviderVideoInput(turn.providerSetting)
             addAll((if (turn.isGroupChat) effectiveMessages else effectiveMessages.limitContext(contextMessageLimit)).withContinuationHint())
         }.let { applyCharacterInjections(it, turn.character, turn.settings.stylePacks, context.getString(R.string.character_style_heading)) }.transforms(
-            transformers = if (turn.isGroupChat) listOf(GroupSpeakerTransformer(
-                contextMessageLimit, context.getString(R.string.group_quote_reply_prefix)
-            )) + inputTransformers else turn.stTurn?.let { st -> inputTransformers.flatMap { transformer ->
+            transformers = if (turn.isGroupChat) {
+                listOf(GroupSpeakerTransformer(
+                    contextMessageLimit, context.getString(R.string.group_quote_reply_prefix)
+                )) + inputTransformers
+            } else {
+                val roleTransformers = if (turn.character != null) {
+                    listOf(PresenceHistoryTransformer) + inputTransformers
+                } else inputTransformers
+                turn.stTurn?.let { st -> roleTransformers.flatMap { transformer ->
                 if (transformer === PromptInjectionTransformer) listOf(st, object : InputMessageTransformer {
                     override suspend fun transform(ctx: me.rerere.rikkahub.data.ai.transformers.TransformerContext, messages: List<UIMessage>) =
                         me.rerere.rikkahub.data.ai.transformers.transformMessages(messages, ctx.assistant.copy(lorebookIds = emptySet()), ctx.settings.modeInjections, emptyList())
                 }) else listOf(transformer)
-            } } ?: inputTransformers,
+                } } ?: roleTransformers
+            },
             context = context,
             model = turn.model,
             assistant = assistant,
@@ -469,8 +477,13 @@ internal fun buildSystemPrompt(turn: ChatTurnContext, messages: List<UIMessage>)
 }
 
 internal fun appendPresenceInstruction(target: StringBuilder, character: Character?, presenceToolsEnabled: Boolean) {
-    if (character?.presence?.enabled != true || !presenceToolsEnabled) return
+    if (character?.presence?.enabled != true) return
     if (target.isNotEmpty()) target.appendLine().appendLine()
+    target.appendLine("【主动消息】")
+    target.appendLine("历史里有些 assistant 消息前面标着「这条是你主动发起的」。")
+    target.appendLine("那些是你自己按通知、媒体或屏幕状态主动说的话，不是用户问的；后续对话要接着它们说，不要当成无关内容或另一段对话。")
+    if (!presenceToolsEnabled) return
+    target.appendLine()
     target.append("""
         【当下感知】
         你有读取用户当下状态的能力：通知、正在播放的媒体、屏幕与前台应用、截屏识别。

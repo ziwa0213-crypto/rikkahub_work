@@ -31,6 +31,7 @@ import me.rerere.workspace.WorkspaceBackend
 import me.rerere.workspace.WorkspaceBackgroundCommand
 import me.rerere.workspace.WorkspaceCommandResult
 import me.rerere.workspace.WorkspaceFileEntry
+import me.rerere.workspace.WorkspaceBindMount
 import me.rerere.workspace.WorkspaceLayout
 import me.rerere.workspace.WorkspaceManager
 import me.rerere.workspace.WorkspaceShellStatus
@@ -86,6 +87,17 @@ class WorkspaceRepository private constructor(
     private val lifecycleMutex = Mutex()
 
     fun listFlow(): Flow<List<WorkspaceEntity>> = dao.listFlow()
+
+    /** Short local transfers share the teardown lock. Shell IPC already owns it. */
+    internal suspend fun <T> withBoundLocalFiles(expected: WorkspaceEntity, block: (File) -> T): T =
+        withContext(Dispatchers.IO) {
+            lifecycleMutex.withLock {
+                val current = dao.getById(expected.id)
+                require(current?.root == expected.root && current.owner == expected.owner &&
+                    current.type == WorkspaceType.LOCAL.name) { "Workspace binding changed." }
+                block(manager.filesDir(expected.root))
+            }
+        }
 
     suspend fun checkIntegrity() = withContext(Dispatchers.IO) {
         lifecycleMutex.withLock {
@@ -478,8 +490,10 @@ class WorkspaceRepository private constructor(
         cwd: String = "",
         timeoutMillis: Long = WorkspaceManager.DEFAULT_COMMAND_TIMEOUT_MS,
         stdin: ByteArray? = null,
+        temporaryMounts: List<WorkspaceBindMount> = emptyList(),
+        commandPathEntries: List<String> = emptyList(),
     ): WorkspaceCommandResult = readFromBackend(id) {
-        it.executeCommand(command, cwd, timeoutMillis, stdin)
+        it.executeCommand(command, cwd, timeoutMillis, stdin, temporaryMounts, commandPathEntries)
     }
 
     suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) {
