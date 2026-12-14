@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
 import me.rerere.rikkahub.data.datastore.SettingsStore
@@ -38,9 +37,6 @@ import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FolderRepository
 import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.service.ChatService
-import me.rerere.rikkahub.utils.toLocalString
-import java.time.LocalDate
-import java.time.ZoneId
 import kotlin.uuid.Uuid
 
 class ChatDrawerVM(
@@ -95,32 +91,7 @@ class ChatDrawerVM(
                 paging.map { pagingData ->
                     pagingData
                         .filter { !it.isPulseChat() && it.assistantId == assistantId }
-                        .map { ConversationListItem.Item(it) }
-                        .insertSeparators<ConversationListItem.Item, ConversationListItem> { before, after ->
-                            when {
-                                after == null -> null
-                                after.conversation.isPinned -> {
-                                    if (before == null) ConversationListItem.PinnedHeader else null
-                                }
-
-                                else -> {
-                                    // 日期分组跟随排序依据：按创建时间排序时以创建日期分组
-                                    val afterDate = after.conversation.sortDate(sortOrder)
-                                    val sameGroup = before != null &&
-                                        !before.conversation.isPinned &&
-                                        before.conversation.sortDate(sortOrder) == afterDate
-                                    if (sameGroup) {
-                                        null
-                                    } else {
-                                        ConversationListItem.DateHeader(
-                                            date = afterDate,
-                                            label = getDateLabel(afterDate),
-                                            sortOrder = sortOrder,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        .withConversationHeaders(sortOrder) { context.conversationDateLabel(it) }
                 }
             }
             .cachedIn(viewModelScope)
@@ -209,24 +180,6 @@ class ChatDrawerVM(
                     },
                 )
             }
-        }
-    }
-
-    private fun Conversation.sortDate(sortOrder: ConversationSortOrder): LocalDate {
-        val instant = when (sortOrder) {
-            ConversationSortOrder.UPDATE_TIME -> updateAt
-            ConversationSortOrder.CREATE_TIME -> createAt
-        }
-        return instant.atZone(ZoneId.systemDefault()).toLocalDate()
-    }
-
-    private fun getDateLabel(date: LocalDate): String {
-        val today = LocalDate.now()
-        val yesterday = today.minusDays(1)
-        return when (date) {
-            today -> context.getString(R.string.chat_page_today)
-            yesterday -> context.getString(R.string.chat_page_yesterday)
-            else -> date.toLocalString(date.year != today.year)
         }
     }
 }

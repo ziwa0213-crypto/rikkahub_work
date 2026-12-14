@@ -1,5 +1,26 @@
 # Repository Guidelines
 
+## 当前增量：219收尾与内容分节卷宗（2026-12-14）
+
+- 在前批dirty之上实施IM两处修正和工作/角色/群组做梦；维护者版号3.4.0-work.1/219、DB35保持。只GitHub源码编译/JVM/格式/说明，不Play/Lint/assemble/APK/AAB/ZIP、提交/推送/tag/设备或真实模型；个人菜单不动。
+- IM开关用回调值，开启先落工作模式再清栈回首页；离开IM不关闭偏好，返回工作且偏好开则回首页，覆盖前批“选择当前CHAT退出IM”的旧口径。
+- 非脉搏按水位到压缩边界的原文分批，排checkpoint/synthetic、最多12轮，不拆同时间戳组或越未完成轮。midTurn延后到整轮完成，旧触发保留，压缩积压接续；新边界不被旧完成清掉。普通失败最多一次重试，取消/预算不足不重试、不推进。已有水位不重置，不擅自重做旧版已标记历史。
+- 角色/群组原文≤8000码点不裁，超长拒绝；摘要4000、recent1500。工作保留实际既有4000/1500/500及预算降级（任务包所写1500为旧值）。群组沿用grp:groupId:conversationId，查询同时核验assistant和conversation，脉搏不启用新范围/提示词/重试。
+- 卷宗100KiB，普通记忆48KiB；合法完整片段append原子保旧文、编号和大纲，满卷自动下一卷。标题≤24码点、大纲≤150条/6000码点、标题编号顺序一致；按内容/事件/阶段分节，短回应合并。三提示词加入实体盘点/必须更新与落盘自检，工作保留stated和安全边界。
+- memory_read兼容path但卷宗必须section，memory_outline仅大纲/版本/元数据，冲突不返回整卷；目录+最新大纲注入，全文只留profile/preferences。查旧卷先outline再section，网页只读白名单增加outline，未放宽写权限。
+- 最终GitHub Debug/Release Kotlin编译、完整App JVM与SpotlessCheck通过：verify-final.log，1分56秒，389任务（14执行/375未变）；App 201套件/1380项（1379过/1缺既有真实归档样本跳过），AI 59套件/444项全过、最终复用同批11分21秒全量rerun的结果，0失败/错误。本批新增29项App回归，三语各3021键（各+4）；1994份开始前快照中1967份未变，27份修改并新增6份，HEAD/index保持。仅本批正向/回滚补丁、JUnit与hash见artifacts/219-finish-20261214/；语义分节/真实50轮记忆质量和设备后台仍待维护者验收。
+
+## 当前增量：上游 3.4.0 与工作区命令锁（2026-12-14）
+
+- 按任务包先合并固定上游 `077924ae2cb4057fb8821e741bf5beb6970af5de`，再实施工作区锁；本地起点 `be020bde73cf899cb04d09fa7bb829ebcc89ab99`。源码合并不建立 MERGE_HEAD、不改 HEAD/index，不自动提交/推送/tag/发布。维护者版号保持，DB35 与上游依赖更新是本批明确范围；仅 GitHub 编译/JVM/格式，不 Play/Lint/assemble/APK/AAB/ZIP/设备或真实模型。
+- IM 是独立偏好，不新增第五个 UiMode；设置加载/角色迁移/外部 Intent 优先级保留。首页过滤群组、脉搏、现存及已删除角色；Profile 与头像长按复用四模式切换，选择当前 CHAT 也必须退出 IM。工作模式显式助手初始化兼容原角色开场白懒创建。
+- DefaultProviders、RecommendedProviders、DefaultSettings、UpdateChecker 保留本地，电量占位符保兼容。UpdateCard 保留 ChatVM 接口与原 GitHub 发布页行为，个人页仅新增同渲染的 ProfileVM 适配。不吸收推广供应商。依赖共享版本跟上游，保留本地 Shizuku/裁剪/玻璃所必需的独有目录项。
+- DB35 必须由本地 15 表结构导出，仅新增 conversationentity.preview；不能直接复制上游 14 表 schema。三语以本地为基底追加上游 32 键及 switch_mode，其余语言不恢复。
+- 工作区 gate 已实施：同 ID 共享并行，删除/安装独占且优先于后来共享请求；只对许可等待设 30 秒超时，不强杀命令、不限制操作正文。短 Mutex 保护引用计数和代际信号，持有者与等待者全部退出才回收 Entry，取消在 NonCancellable 内清理。全局短锁仍保留，统一 gate→全局锁，不持全局锁等 gate；进许可后重新查库，防迟到操作复活已删对象。Shizuku 短传输共用许可，前台 shell 继承外层许可、不嵌套；后台/交互终端完整进程生命周期不在本批扩展。
+- 最终 `verify-complete-3.log` 为 **BUILD SUCCESSFUL，2分8秒，454任务（19执行/435未变）**；13个有测试的模块全部 JVM 强制重跑，334套件/2214项（2212过、2缺既有语料跳过），0失败/错误。App 199套件/1351项；新增 gate13项、Repository并发6项通过。GitHub Debug/Release及Android测试源码编译在本批实际完成，最终复用未变编译产物；LiquidGlass无JVM源码，不计通过项。网页类型检查和SpotlessCheck通过；没有执行Play/Lint/assemble。
+- 中途修正旧Aliyun测试“唯一视频模型”假设，覆盖上游两个视频模型；修正旧Shizuku socket夹具在错误令牌被拒绝后继续写参数的时序竞争，鉴权实现未改。最终两项跳过是DeepSeek真实归档与PDF语料未提供，不删测试、不填造样本。保留既有Kotlin弃用/未使用值、Vite sourcemap/chunk大小及ChatService格式器非收敛提示，不把中途失败日志视为成功。
+- 三语各3017键、原键值不变，159保护文件与HEAD逐字节一致；DB35仅加preview，三receiver未导出，HEAD/index保持。实现、冲突/偏差、待设备验收见 `docs/upstream-3.4.0-and-workspace-lock-20261214.md`；证据、最终JUnit、清单/hash及双向检查通过的完整补丁见 `artifacts/merge-3.4.0-workspace-lock-20261214/`。未提交/推送、无新commit；实际DB升级、UI、Shizuku/PRoot与远程服务仍需维护者验收。
+
 ## 当前增量：Shizuku 入口移到设置主页（2026-12-11）
 
 - 只改三处入口源码：SettingPreferencesGeneralPage删除原独立卡片；SettingPage在模型与服务分组Web服务器之后、同一CHAT/ROLE条件内加Shizuku；ShizukuPage改为CardGroupScope.ShizukuSettingsItem(context, openPage)。GROUP/PULSE隐藏，不改能力/工具/权限行为，不新增字符串。

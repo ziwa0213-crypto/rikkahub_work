@@ -246,27 +246,7 @@ fun ChatDrawerContent(
         }
     }
 
-    fun switchMode(mode: UiMode) {
-        if (mode == drawerMode) return
-        scope.launch {
-            val target = settings.copy(uiMode = mode, characterId = selectedCharacter?.id)
-            vm.updateSettings { it.copy(uiMode = mode, characterId = target.characterId) }.join()
-            when (mode) {
-                UiMode.PULSE -> navigateToChatPage(navController, pulseRepository.ensurePulseConversation())
-                UiMode.GROUP -> selectedGroup?.let { openGroupConversation(it, createNew = false) }
-                    ?: navController.clearAndNavigate(Screen.Groups)
-                UiMode.ROLE, UiMode.CHAT -> {
-                    val owner = target.newConversationOwnerId()
-                    if (owner == null) navController.clearAndNavigate(Screen.CharacterList)
-                    else {
-                        val last = if (context.readBooleanPreference("create_new_conversation_on_start", true)) null
-                            else repo.getConversationsOfAssistant(owner).first().firstOrNull()?.id
-                        navigateToChatPage(navController, last ?: Uuid.random())
-                    }
-                }
-            }
-        }
-    }
+    val switchMode = me.rerere.rikkahub.ui.components.group.rememberModeSwitchAction(navController)
 
     // 抽屉顶部：更新/备份提醒、用户信息、常用入口和文件夹栏
     val drawerHeader: @Composable () -> Unit = {
@@ -326,7 +306,7 @@ fun ChatDrawerContent(
 
                         Icon(
                             imageVector = HugeIcons.PencilEdit01,
-                            contentDescription = "Edit",
+                            contentDescription = stringResource(R.string.edit),
                             modifier = Modifier
                                 .onClick {
                                     nicknameEditState.open(settings.displaySetting.userNickname)
@@ -342,7 +322,7 @@ fun ChatDrawerContent(
                 ModeSwitcher(
                     mode = drawerMode,
                     modes = settings.orderedModes(),
-                    onSelect = ::switchMode,
+                    onSelect = switchMode,
                 )
             }
 

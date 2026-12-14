@@ -1,5 +1,11 @@
 package me.rerere.rikkahub.ui.pages.chat
 
+import kotlinx.coroutines.flow.flowOf
+
+import kotlinx.coroutines.flow.flatMapLatest
+
+import me.rerere.rikkahub.BuildConfig
+
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -27,8 +33,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -38,7 +42,6 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.isEmptyInputMessage
 import me.rerere.rikkahub.AppScope
-import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
@@ -61,6 +64,7 @@ import me.rerere.rikkahub.service.BackgroundShellTask
 import me.rerere.rikkahub.service.ChatError
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.SessionActivity
+import me.rerere.rikkahub.IM_MODE_PREFERENCE
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import me.rerere.rikkahub.ui.hooks.readBooleanPreference
 import me.rerere.rikkahub.ui.hooks.readStringPreference
@@ -76,6 +80,8 @@ private const val DRAFT_SAVE_DEBOUNCE_MS = 300L
 
 class ChatVM(
     id: String,
+    // 会话还不存在时用这个助手新建，为空则用当前助手
+    private val assistantId: String? = null,
     private val context: Application,
     private val settingsStore: SettingsStore,
     private val chatService: ChatService,
@@ -129,7 +135,7 @@ class ChatVM(
     @OptIn(FlowPreview::class)
     private fun launchDraftSync() = viewModelScope.launch {
         try {
-            chatService.initializeConversation(_conversationId)
+            chatService.initializeConversation(_conversationId, assistantId?.let { Uuid.parse(it) })
             if (conversation.value.workAssistantSelection(settingsStore.awaitLoaded()) != null) {
                 context.writeStringPreference("lastConversationId", _conversationId.toString())
             }
@@ -213,10 +219,11 @@ class ChatVM(
     private fun flushDraft() {
         if (conversation.value.isGroupChat() || !draftRestored.isCompleted) return
         val draft = inputState.toDraft()
-        // 没落库的新会话只有“启动时打开上次的会话”才回得去
+        // 没落库的新会话只有“启动时打开上次的会话”才回得去；IM 模式启动进首页，列表里也没有它
         val reachable = chatService.isConversationPersisted(_conversationId) ||
             (
-                !context.readBooleanPreference("create_new_conversation_on_start", true) &&
+                !context.readBooleanPreference(IM_MODE_PREFERENCE, false) &&
+                    !context.readBooleanPreference("create_new_conversation_on_start", true) &&
                     context.readStringPreference("lastConversationId") == _conversationId.toString()
                 )
         appScope.launch {

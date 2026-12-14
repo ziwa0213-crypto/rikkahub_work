@@ -31,6 +31,8 @@ import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -672,8 +674,8 @@ class ChatService(
     fun isConversationPersisted(conversationId: Uuid): Boolean =
         sessionManager.snapshot().firstOrNull { it.id == conversationId }?.existsInDatabase ?: true
 
-    suspend fun initializeConversation(conversationId: Uuid) {
-        withLoadedSession(conversationId) { session ->
+    suspend fun initializeConversation(conversationId: Uuid, assistantId: Uuid? = null) {
+        withLoadedSession(conversationId, newConversationAssistantId = assistantId) { session ->
             val conversation = session.state.value
             val settings = settingsStore.awaitLoaded()
             conversation.workAssistantSelection(settings)?.let { settingsStore.selectAssistant(it) }
@@ -691,21 +693,28 @@ class ChatService(
     private suspend fun <T> withLoadedSession(
         conversationId: Uuid,
         createIfMissing: Boolean = true,
+        newConversationAssistantId: Uuid? = null,
         block: suspend (ConversationSession) -> T,
     ): T = sessionManager.withSession(conversationId) { session ->
         session.initialize(
             load = { loadConversation(conversationId) },
             create = {
                 if (!createIfMissing) throw NotFoundException("Conversation not found")
-                newConversation(conversationId)
+                newConversation(conversationId, newConversationAssistantId)
             },
         )
         block(session)
     }
 
     // 带上助手的预设消息
-    private suspend fun newConversation(conversationId: Uuid): Conversation {
-        return settingsStore.awaitLoaded().newChatConversation(conversationId)
+    private suspend fun newConversation(conversationId: Uuid, assistantId: Uuid? = null): Conversation {
+        val settings = settingsStore.awaitLoaded()
+        val explicitAssistant = assistantId?.let { id -> settings.assistants.firstOrNull { it.id == id } }
+        if (explicitAssistant != null) {
+            return Conversation.ofId(conversationId, assistantId = explicitAssistant.id, newConversation = true)
+                .updateCurrentMessages(explicitAssistant.presetMessages)
+        }
+        return settings.newChatConversation(conversationId)
             ?: error(context.getString(R.string.character_no_selection))
     }
 
@@ -1441,6 +1450,7 @@ class ChatService(
             if (done) {
                 groupRounds.remove(conversationId)
                 _completedGroupRounds.update { it + (conversationId to ((it[conversationId] ?: 0) + 1)) }
+                if (round.group.enableMemory) memoryConsolidationScheduler.onTurnFinished(session.state.value)
             }
             return TurnResult.Finished(if (done) AgentFinishReason.Completed else AgentFinishReason.AwaitingApproval(
                 session.state.value.currentMessages.flatMap { it.getTools() }.filter { it.isPending }
@@ -1685,6 +1695,11 @@ class ChatService(
                     .copy(chatSuggestions = emptyList())
             }
             session.flush()
+            nodes.take(endIndex).map { it.currentMessage }
+                .lastOrNull { !it.isContextCheckpoint && !it.isSynthetic &&
+                    it.role in setOf(MessageRole.USER, MessageRole.ASSISTANT) }
+                ?.let { memoryConsolidationScheduler.onCompressed(conversationId,
+                    it.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()) }
         }
     }
 
@@ -1874,6 +1889,13 @@ class ChatService(
             if (clearSuggestions) updated.copy(chatSuggestions = emptyList()) else updated
         }
         session.flush()
+        if (!conversation.isPulseChat()) {
+            nodes.take(endIndex).map { it.currentMessage }
+                .lastOrNull { !it.isContextCheckpoint && !it.isSynthetic &&
+                    it.role in setOf(MessageRole.USER, MessageRole.ASSISTANT) }
+                ?.let { memoryConsolidationScheduler.onCompressed(session.id,
+                    it.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds(), midTurn) }
+        }
     }
     // ---- 聊天页配置 ----
 

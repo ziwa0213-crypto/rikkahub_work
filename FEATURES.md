@@ -1,3 +1,28 @@
+# 2026-12-14：内容分节卷宗与压缩后做梦
+
+- IM 开关即时进入工作首页，跨模式保留布局偏好。
+- 工作/角色/群组按压缩边界异步整理原文，保留现有兜底；中途压缩延后，失败不推进水位。
+- 角色/群组长文本输入、群聊独立记忆与说话人；实体盘点、人物文件更新和落盘自检。
+- 内容分节卷宗：100KiB自动续卷、150条/6000码点大纲、24码点标题，目录+最新大纲注入、正文按节读取。普通记忆与脉搏原路径保留。
+- 实施、偏差和待设备/真实模型验收：`docs/219-im-dream-chronicle-20261214.md`。本批只源码和离线验证，构建上传仍由维护者菜单执行。
+
+---
+
+# 2026-12-14 增量
+
+- 可选 IM 布局：工作会话首页、个人页、宽屏分栏、四模式快捷切换与头像长按入口。
+- 会话预览、Kimi 搜索、思考过程文本样式、对话地图开关、用量弹层和长代码编辑控件。
+- 工作区按 ID 共享/独占调度：普通读写与命令可并行，删除/安装独占，等待超时明确报错，保留取消和 Shizuku 绑定保护。
+- 本地 DB35 保留 15 表；角色、群组、脉搏、感知、Shizuku 及 GitHub 更新继续沿用。
+
+实施与限制：`docs/upstream-3.4.0-and-workspace-lock-20261214.md`；验证以 `DELIVERY.md` 的本批最终结果为准，设备行为仍待验收。
+
+- 主要源码坐标：`RouteActivity.kt`、`ui/pages/home/`、`ui/components/group/ModeNavigation.kt`、`ChatPage.kt`/`ChatVM.kt`、`Migration_34_35.kt`/schema35、`search/KimiSearchService.kt`、`data/workspace/WorkspaceActivityGate.kt`、`WorkspaceRepository.kt`；完整138文件清单见证据目录 `changed-files.tsv`，含新增文件及二进制图标。
+- 本批无新commit，HEAD仍为 `be020bde73cf899cb04d09fa7bb829ebcc89ab99`；仅工作树修改，index未改。全部JVM重跑2214项（2212通过、2缺既有语料跳过），GitHub编译、网页类型与格式检查通过，不运行Play/设备测试。
+- 仅回滚本批源码时，先备份后续人工改动，再在仓库根执行 `git apply --check artifacts/merge-3.4.0-workspace-lock-20261214/rollback.patch`；检查通过后才执行同命令去掉 `--check`。本批只检查补丁、不实际回滚；源码回滚不等于设备数据库降级，不得拿DB34应用直接覆盖已迁移DB35的数据。
+
+---
+
 # Shizuku入口位置调整 · 2026-12-11
 
 - 当前入口：设置主页模型与服务分组，Web服务器之后；仅CHAT/ROLE显示，通用页旧卡片删除。本节覆盖旧“通用页顶部”描述，能力、工具注册和权限处理未改。

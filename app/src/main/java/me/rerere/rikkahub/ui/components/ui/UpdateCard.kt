@@ -28,6 +28,9 @@ import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.pages.chat.ChatVM
+import me.rerere.rikkahub.ui.pages.home.ProfileVM
+import me.rerere.rikkahub.utils.UiState
+import me.rerere.rikkahub.utils.UpdateInfo
 import me.rerere.rikkahub.utils.RELEASES_URL
 import me.rerere.rikkahub.utils.Version
 import me.rerere.rikkahub.utils.openUrl
@@ -36,6 +39,17 @@ import me.rerere.rikkahub.utils.onSuccess
 @Composable
 fun UpdateCard(vm: ChatVM) {
     val state by vm.updateState.collectAsStateWithLifecycle()
+    ReleaseUpdateCard(state)
+}
+
+@Composable
+internal fun UpdateCard(vm: ProfileVM) {
+    val state by vm.updateState.collectAsStateWithLifecycle()
+    ReleaseUpdateCard(state)
+}
+
+@Composable
+private fun ReleaseUpdateCard(state: UiState<UpdateInfo>) {
     val context = LocalContext.current
     state.onSuccess { info ->
         var dismissed by remember { mutableStateOf(false) }

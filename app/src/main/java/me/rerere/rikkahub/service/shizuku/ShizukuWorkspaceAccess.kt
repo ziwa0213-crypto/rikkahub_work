@@ -18,7 +18,8 @@ internal class ShizukuWorkspaceAccess(
     private val repository: WorkspaceRepository,
     private val expected: WorkspaceEntity,
     private val actorStillBound: suspend () -> Boolean,
-    // Only used while executeCommand holds lifecycleMutex for the owning shell.
+    // Only used while executeCommand holds the owning workspace's shared permit.
+    // Do not acquire a nested permit: a queued writer must not deadlock the running shell.
     private val shellFilesRoot: File? = null,
 ) {
     private val files = WorkspaceFileSystem()

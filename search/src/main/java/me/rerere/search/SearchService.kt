@@ -70,6 +70,7 @@ interface SearchService<T : SearchServiceOptions> {
                 is SearchServiceOptions.GrokOptions -> GrokSearchService
                 is SearchServiceOptions.SuiXiangOptions -> SuiXiangSearchService
                 is SearchServiceOptions.DeepSeekOptions -> DeepSeekSearchService
+                is SearchServiceOptions.KimiOptions -> KimiSearchService
                 is SearchServiceOptions.AnySearchOptions -> AnySearchService
                 is SearchServiceOptions.TinyfishOptions -> TinyfishSearchService
                 is SearchServiceOptions.SerperOptions -> SerperSearchService
@@ -182,6 +183,7 @@ sealed class SearchServiceOptions {
             SuiXiangOptions::class to "随想搜索",
             DeepSeekOptions::class to "DeepSeek",
             AnySearchOptions::class to "AnySearch",
+            KimiOptions::class to "Kimi",
         )
 
         /** 新建各类型的默认配置，避免依赖 kotlin-reflect 调用构造函数 */
@@ -205,7 +207,10 @@ sealed class SearchServiceOptions {
             TinyfishOptions::class to { TinyfishOptions() },
             SerperOptions::class to { SerperOptions() },
             DeepSeekOptions::class to { DeepSeekOptions() },
+            KimiOptions::class to { KimiOptions() },
             CustomJsOptions::class to { CustomJsOptions() },
+            SuiXiangOptions::class to { SuiXiangOptions() },
+            AnySearchOptions::class to { AnySearchOptions() },
         )
     }
 
@@ -362,6 +367,14 @@ sealed class SearchServiceOptions {
             const val DEFAULT_BASE_URL = "https://api.deepseek.com"
         }
     }
+
+    @Serializable
+    @SerialName("kimi")
+    data class KimiOptions(
+        override val id: Uuid = Uuid.random(),
+        val apiKey: String = "",
+        val baseUrl: String = KimiSearchService.DEFAULT_BASE_URL,
+    ) : SearchServiceOptions()
 
     @Serializable
     @SerialName("anysearch")

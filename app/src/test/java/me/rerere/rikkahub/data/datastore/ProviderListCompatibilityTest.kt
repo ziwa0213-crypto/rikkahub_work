@@ -35,6 +35,7 @@ import kotlin.uuid.Uuid
 
 class ProviderListCompatibilityTest {
     @get:Rule val temp = TemporaryFolder()
+
     @get:Rule val timeout: Timeout = Timeout.seconds(30)
 
     private val retiredId = Uuid.parse("00000000-0000-0000-0000-000000000090")
@@ -105,8 +106,11 @@ class ProviderListCompatibilityTest {
             assertEquals(cloud, loaded.providers.single { it.id == cloud.id })
             assertEquals(cloud.models.single().id, loaded.chatModelId)
             assertEquals(listOf(retiredId, retiredId, retiredId, retiredId, retiredId), listOf(
-                loaded.fastModelId, loaded.translateModeId, loaded.ocrModelId,
-                loaded.compressModelId, loaded.imageGenerationModelId,
+                loaded.fastModelId,
+                loaded.translateModeId,
+                loaded.ocrModelId,
+                loaded.compressModelId,
+                loaded.imageGenerationModelId,
             ))
             assertEquals(null, loaded.assistants.single { it.name == "legacy assistant" }.chatModelId)
             assertEquals(null, loaded.groupMembers.single().chatModelId)
@@ -130,7 +134,13 @@ class ProviderListCompatibilityTest {
     }
 
     @Test fun `unknown and malformed providers are not silently discarded`() {
-        listOf("""[{"type":"unknown-provider"}]""", """[{"type":{}}]""", """{}""").forEach { raw ->
+        listOf(
+            """[{"type":"unknown-provider"}]""",
+            """[{"type":{}}]""",
+            """{}""",
+            """[null]""",
+            """[{"type":1}]"""
+        ).forEach { raw ->
             assertThrows(SerializationException::class.java) {
                 JsonInstant.decodeFromString(ProviderListCompatSerializer, raw)
             }
@@ -140,7 +150,8 @@ class ProviderListCompatibilityTest {
     @Test fun `valid selections survive normalization`() {
         val id = cloud.models.single().id
         val settings = Settings(
-            providers = listOf(cloud), chatModelId = id,
+            providers = listOf(cloud),
+            chatModelId = id,
             assistants = listOf(Assistant(chatModelId = id)),
             groupMembers = listOf(GroupMember(chatModelId = id)),
             pulse = PulseConfig(chatModelId = id),

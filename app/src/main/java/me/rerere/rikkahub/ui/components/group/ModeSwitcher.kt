@@ -71,14 +71,14 @@ fun ModeSwitcher(
     }
 }
 
-private fun UiMode.label() = when (this) {
+internal fun UiMode.label() = when (this) {
     UiMode.CHAT -> R.string.group_mode_work
     UiMode.ROLE -> R.string.group_mode_role
     UiMode.GROUP -> R.string.group_mode_group
     UiMode.PULSE -> R.string.group_mode_pulse
 }
 
-private fun UiMode.icon() = when (this) {
+internal fun UiMode.icon() = when (this) {
     UiMode.CHAT -> HugeIcons.Message02
     UiMode.ROLE -> HugeIcons.LookTop
     UiMode.GROUP -> HugeIcons.UserGroup03

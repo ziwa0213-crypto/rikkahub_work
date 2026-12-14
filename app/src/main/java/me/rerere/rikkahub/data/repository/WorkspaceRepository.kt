@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.workspace.WorkspaceActivityGate
 import me.rerere.rikkahub.data.db.dao.WorkspaceDAO
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.rikkahub.data.model.SshJumpHostDraft
@@ -55,12 +56,13 @@ import java.io.OutputStream
 import kotlin.uuid.Uuid
 
 /** Repository facade for local Rootfs-backed and remote SSH workspaces. */
-class WorkspaceRepository private constructor(
+class WorkspaceRepository internal constructor(
     private val dao: WorkspaceDAO,
     private val manager: WorkspaceManager,
     private val rootfsInstaller: RootfsInstaller,
     private val updateSettings: suspend ((Settings) -> Settings) -> Unit,
     private val sshPool: SshConnectionPool?,
+    private val activityGate: WorkspaceActivityGate,
 ) {
     internal constructor(
         dao: WorkspaceDAO,
@@ -74,6 +76,7 @@ class WorkspaceRepository private constructor(
         rootfsInstaller,
         { transform -> settingsStore.update(transform) },
         sshPool,
+        WorkspaceActivityGate(),
     )
 
     constructor(
@@ -81,17 +84,18 @@ class WorkspaceRepository private constructor(
         manager: WorkspaceManager,
         rootfsInstaller: RootfsInstaller,
         updateSettings: suspend ((Settings) -> Settings) -> Unit,
-    ) : this(dao, manager, rootfsInstaller, updateSettings, null)
+    ) : this(dao, manager, rootfsInstaller, updateSettings, null, WorkspaceActivityGate())
 
-    // Installation/deletion and local file operations must not race with a session teardown.
+    // Short cross-workspace metadata operations only. Always acquire the ID gate BEFORE this mutex.
+    // Never wait for a gate or run a command/installation/recursive deletion while holding it.
     private val lifecycleMutex = Mutex()
 
     fun listFlow(): Flow<List<WorkspaceEntity>> = dao.listFlow()
 
-    /** Short local transfers share the teardown lock. Shell IPC already owns it. */
+    /** Short local transfers share the ID permit. Shell IPC already owns its command's permit. */
     internal suspend fun <T> withBoundLocalFiles(expected: WorkspaceEntity, block: (File) -> T): T =
         withContext(Dispatchers.IO) {
-            lifecycleMutex.withLock {
+            activityGate.withShared(expected.id) {
                 val current = dao.getById(expected.id)
                 require(current?.root == expected.root && current.owner == expected.owner &&
                     current.type == WorkspaceType.LOCAL.name) { "Workspace binding changed." }
@@ -100,51 +104,55 @@ class WorkspaceRepository private constructor(
         }
 
     suspend fun checkIntegrity() = withContext(Dispatchers.IO) {
-        lifecycleMutex.withLock {
-            var workspaces = dao.getAll()
-            val stale = workspaces.filter { it.sharedRootfsFrom != null && it.capabilities().localFiles }
-            if (stale.isNotEmpty()) {
-                val now = System.currentTimeMillis()
-                stale.forEach { workspace ->
-                    dao.upsert(
-                        workspace.copy(
-                            sharedRootfsFrom = null,
-                            shellStatus = WorkspaceShellStatus.DISABLED.name,
-                            updatedAt = now,
+        val ids = lifecycleMutex.withLock { dao.getAll().map { it.id } }
+        // Acquire each ID outside the global mutex; active installs must not be diagnosed as broken.
+        for (id in ids) {
+            activityGate.withExclusive(id) {
+                lifecycleMutex.withLock {
+                    val workspace = dao.getById(id) ?: return@withLock
+                    if (workspace.sharedRootfsFrom != null && workspace.capabilities().localFiles) {
+                        dao.upsert(
+                            workspace.copy(
+                                sharedRootfsFrom = null,
+                                shellStatus = WorkspaceShellStatus.DISABLED.name,
+                                updatedAt = System.currentTimeMillis(),
+                            )
                         )
-                    )
-                }
-                workspaces = dao.getAll()
-            }
-            val pulses = workspaces.filter { it.owner == WorkspaceOwnerScope.PULSE.value }
-                .sortedWith(compareBy<WorkspaceEntity> { it.createdAt }.thenBy { it.id })
-            if (pulses.size > 1) {
-                // Already under lifecycleMutex: do not call setOwner(), which takes the same lock.
-                pulses.drop(1).forEach { dao.upsert(it.copy(owner = null)) }
-                logIntegrityWarning("Converged ${pulses.size} Pulse workspaces; kept ${pulses.first().id}, others unassigned")
-                workspaces = dao.getAll()
-            }
-            updateSettings { settings ->
-                settings.normalizeGroupData(workspaces.map { it.id }.toSet())
-            }
-            for (workspace in workspaces) {
-                if (!workspace.capabilities().localFiles) continue
-                val dir = manager.workspaceDir(workspace.root)
-                if (!dir.exists()) {
-                    logIntegrityWarning("Workspace directory missing, marking as broken: id=${workspace.id}, root=${workspace.root}")
-                    if (workspace.shellStatus != WorkspaceShellStatus.BROKEN.name) {
-                        updateShellState(workspace.id, WorkspaceShellStatus.BROKEN.name)
                     }
-                    continue
-                }
-                if ((workspace.shellStatus == WorkspaceShellStatus.READY.name ||
-                        workspace.shellStatus == WorkspaceShellStatus.INSTALLING.name) &&
-                    !manager.hasRootfs(workspace.root)
-                ) {
-                    logIntegrityWarning("Rootfs missing, resetting shell status: id=${workspace.id}")
-                    updateShellState(workspace.id, WorkspaceShellStatus.DISABLED.name)
                 }
             }
+        }
+        for (id in ids) {
+            activityGate.withExclusive(id) {
+                lifecycleMutex.withLock {
+                    val workspace = dao.getById(id) ?: return@withLock
+                    val firstPulse = dao.getAll().filter { it.owner == WorkspaceOwnerScope.PULSE.value }
+                        .minWithOrNull(compareBy<WorkspaceEntity> { it.createdAt }.thenBy { it.id })
+                    if (workspace.owner == WorkspaceOwnerScope.PULSE.value && firstPulse?.id != id) {
+                        // Both locks are already held: do not call setOwner() recursively.
+                        dao.upsert(workspace.copy(owner = null))
+                        logIntegrityWarning("Converged Pulse workspace $id; kept ${firstPulse?.id}")
+                    }
+                    if (!workspace.capabilities().localFiles) return@withLock
+                    val dir = manager.workspaceDir(workspace.root)
+                    if (!dir.exists()) {
+                        logIntegrityWarning("Workspace directory missing, marking as broken: id=${workspace.id}, root=${workspace.root}")
+                        if (workspace.shellStatus != WorkspaceShellStatus.BROKEN.name) {
+                            updateShellState(workspace.id, WorkspaceShellStatus.BROKEN.name)
+                        }
+                    } else if ((workspace.shellStatus == WorkspaceShellStatus.READY.name ||
+                            workspace.shellStatus == WorkspaceShellStatus.INSTALLING.name) &&
+                        !manager.hasRootfs(workspace.root)
+                    ) {
+                        logIntegrityWarning("Rootfs missing, resetting shell status: id=${workspace.id}")
+                        updateShellState(workspace.id, WorkspaceShellStatus.DISABLED.name)
+                    }
+                }
+            }
+        }
+        lifecycleMutex.withLock {
+            val liveIds = dao.getAll().map { it.id }.toSet()
+            updateSettings { settings -> settings.normalizeGroupData(liveIds) }
         }
     }
 
@@ -162,24 +170,31 @@ class WorkspaceRepository private constructor(
     /** Prepare a local terminal while keeping deletion/rootfs replacement serialized. */
     internal suspend fun prepareTerminalEnvironment(root: String, prepare: () -> Unit): Boolean =
         withContext(Dispatchers.IO) {
-            lifecycleMutex.withLock {
-                val workspace = dao.getAll().firstOrNull { it.root == root } ?: return@withLock false
-                if (!workspace.capabilities().localFiles ||
-                    workspace.shellStatus != WorkspaceShellStatus.READY.name ||
-                    !manager.hasRootfs(root)
-                ) return@withLock false
-                manager.ensureWorkspace(root)
-                prepare()
-                true
+            val id = dao.getAll().firstOrNull { it.root == root }?.id ?: return@withContext false
+            activityGate.withShared(id) {
+                lifecycleMutex.withLock {
+                    val workspace = dao.getById(id) ?: return@withLock false
+                    if (workspace.root != root || !workspace.capabilities().localFiles ||
+                        workspace.shellStatus != WorkspaceShellStatus.READY.name ||
+                        !manager.hasRootfs(root)
+                    ) return@withLock false
+                    manager.ensureWorkspace(root)
+                    prepare()
+                    true
+                }
             }
         }
 
     suspend fun cleanupTempDirs() = withContext(Dispatchers.IO) {
-        lifecycleMutex.withLock {
-            dao.getAll().filter { it.capabilities().localFiles }.forEach { workspace ->
-                manager.tempDir(workspace.root).let { if (it.exists()) it.deleteRecursively() }
-                manager.linuxDir(workspace.root).resolve("tmp").let { if (it.exists()) it.deleteRecursively() }
-                manager.linuxDir(workspace.root).resolve("var/tmp").let { if (it.exists()) it.deleteRecursively() }
+        val ids = lifecycleMutex.withLock { dao.getAll().map { it.id } }
+        for (id in ids) {
+            activityGate.withExclusive(id) {
+                val workspace = lifecycleMutex.withLock { dao.getById(id) } ?: return@withExclusive
+                if (workspace.capabilities().localFiles) {
+                    manager.tempDir(workspace.root).let { if (it.exists()) it.deleteRecursively() }
+                    manager.linuxDir(workspace.root).resolve("tmp").let { if (it.exists()) it.deleteRecursively() }
+                    manager.linuxDir(workspace.root).resolve("var/tmp").let { if (it.exists()) it.deleteRecursively() }
+                }
             }
         }
     }
@@ -226,7 +241,11 @@ class WorkspaceRepository private constructor(
 
     /** Create or update an SSH workspace. Credentials are encrypted before persistence. */
     suspend fun saveSsh(id: String?, draft: SshWorkspaceDraft): WorkspaceEntity =
-        lifecycleMutex.withLock {
+        if (id == null) saveSshLocked(id, draft)
+        else activityGate.withExclusive(id) { saveSshLocked(id, draft) }
+
+    private suspend fun saveSshLocked(id: String?, draft: SshWorkspaceDraft): WorkspaceEntity {
+        val saved = lifecycleMutex.withLock {
             val existing = id?.let { dao.getById(it) ?: error("Workspace not found: $it") }
             require(existing == null || existing.isSsh()) { "Not an SSH workspace: $id" }
             val finalName = draft.name.trim().ifBlank { "Workspace" }
@@ -253,18 +272,23 @@ class WorkspaceRepository private constructor(
                 )
             }
             dao.upsert(workspace)
-            sshPool?.close(workspace.id)
             workspace
         }
+        // Closing a remote connection may block: keep it outside the cross-workspace mutex.
+        withContext(Dispatchers.IO) { sshPool?.close(saved.id) }
+        return saved
+    }
 
-    suspend fun rename(id: String, name: String): Boolean = lifecycleMutex.withLock {
-        val workspace = dao.getById(id) ?: return@withLock false
-        val finalName = name.trim().ifBlank { workspace.name }
-        require(!isNameTaken(finalName, excludeId = id)) {
-            "Workspace name already exists: $finalName"
+    suspend fun rename(id: String, name: String): Boolean = activityGate.withShared(id) {
+        lifecycleMutex.withLock {
+            val workspace = dao.getById(id) ?: return@withLock false
+            val finalName = name.trim().ifBlank { workspace.name }
+            require(!isNameTaken(finalName, excludeId = id)) {
+                "Workspace name already exists: $finalName"
+            }
+            dao.upsert(workspace.copy(name = finalName, updatedAt = System.currentTimeMillis()))
+            true
         }
-        dao.upsert(workspace.copy(name = finalName, updatedAt = System.currentTimeMillis()))
-        true
     }
 
     suspend fun isNameTaken(name: String, excludeId: String?): Boolean {
@@ -273,40 +297,48 @@ class WorkspaceRepository private constructor(
     }
 
     suspend fun setShellCompatibilityMode(id: String, enabled: Boolean) {
-        dao.setShellCompatibilityMode(id, enabled, System.currentTimeMillis())
+        activityGate.withShared(id) {
+            lifecycleMutex.withLock {
+                dao.setShellCompatibilityMode(id, enabled, System.currentTimeMillis())
+            }
+        }
     }
 
-    suspend fun setOwner(id: String, owner: String?): Boolean = lifecycleMutex.withLock {
-        require(owner == null || me.rerere.rikkahub.data.model.WorkspaceOwnerScope.entries.any { it.value == owner }) { "Invalid workspace owner" }
-        val workspace = dao.getById(id) ?: return@withLock false
-        dao.upsert(workspace.copy(owner = owner, updatedAt = System.currentTimeMillis()))
-        true
+    suspend fun setOwner(id: String, owner: String?): Boolean = activityGate.withExclusive(id) {
+        lifecycleMutex.withLock {
+            require(owner == null || me.rerere.rikkahub.data.model.WorkspaceOwnerScope.entries.any { it.value == owner }) { "Invalid workspace owner" }
+            val workspace = dao.getById(id) ?: return@withLock false
+            dao.upsert(workspace.copy(owner = owner, updatedAt = System.currentTimeMillis()))
+            true
+        }
     }
 
     /**
      * 保存共享存储挂载列表, 路径规范化后按路径去重; 只对下次执行的命令和新开的终端生效。
      * 新加入的路径必须是可访问的目录, 已保存的路径不再校验, 这样 SD 卡拔出后仍能删除或修改其他条目。
      */
-    suspend fun setStorageMounts(id: String, mounts: List<WorkspaceStorageMount>) {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-        require(workspace.capabilities().rootfs) { "Storage mounts are only available for local workspaces" }
-        val savedPaths = workspace.storageMountList().mapTo(HashSet()) { it.path }
-        val normalized = mounts
-            .map { it.copy(path = normalizeStorageMountPath(it.path)) }
-            .distinctBy { it.path }
-        withContext(Dispatchers.IO) {
-            normalized.filterNot { it.path in savedPaths }.forEach { mount ->
-                require(File(mount.path).isDirectory) {
-                    "Folder does not exist, or all files access is not granted: ${mount.path}"
+    suspend fun setStorageMounts(id: String, mounts: List<WorkspaceStorageMount>) = activityGate.withShared(id) {
+        lifecycleMutex.withLock {
+            val workspace = dao.getById(id) ?: error("Workspace not found: $id")
+            require(workspace.capabilities().rootfs) { "Storage mounts are only available for local workspaces" }
+            val savedPaths = workspace.storageMountList().mapTo(HashSet()) { it.path }
+            val normalized = mounts
+                .map { it.copy(path = normalizeStorageMountPath(it.path)) }
+                .distinctBy { it.path }
+            withContext(Dispatchers.IO) {
+                normalized.filterNot { it.path in savedPaths }.forEach { mount ->
+                    require(File(mount.path).isDirectory) {
+                        "Folder does not exist, or all files access is not granted: ${mount.path}"
+                    }
                 }
             }
-        }
-        dao.upsert(
-            workspace.copy(
-                storageMounts = JsonInstant.encodeToString(normalized),
-                updatedAt = System.currentTimeMillis(),
+            dao.upsert(
+                workspace.copy(
+                    storageMounts = JsonInstant.encodeToString(normalized),
+                    updatedAt = System.currentTimeMillis(),
+                )
             )
-        )
+        }
     }
 
     suspend fun installRootfs(
@@ -335,14 +367,18 @@ class WorkspaceRepository private constructor(
 
     data class RootfsInfo(val installed: Boolean, val stamp: RootfsStamp?, val freeBytes: Long)
 
-    suspend fun rootfsInfo(id: String): RootfsInfo = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id)
-        if (workspace == null || !workspace.capabilities().rootfs) return@withContext RootfsInfo(false, null, 0)
-        RootfsInfo(manager.hasRootfs(workspace.root), manager.rootfsStamp(workspace.root), manager.workspaceDir(workspace.root).usableSpace)
+    suspend fun rootfsInfo(id: String): RootfsInfo = activityGate.withShared(id) {
+        withContext(Dispatchers.IO) {
+            val workspace = dao.getById(id)
+            if (workspace == null || !workspace.capabilities().rootfs) return@withContext RootfsInfo(false, null, 0)
+            RootfsInfo(manager.hasRootfs(workspace.root), manager.rootfsStamp(workspace.root), manager.workspaceDir(workspace.root).usableSpace)
+        }
     }
 
-    private suspend fun installRootfsWith(id: String, install: (WorkspaceEntity) -> Unit): Boolean = lifecycleMutex.withLock {
-        val workspace = dao.getById(id) ?: return@withLock false
+    private suspend fun installRootfsWith(id: String, install: (WorkspaceEntity) -> Unit): Boolean = activityGate.withExclusive(
+        id, busyMessage = "工作区仍有命令在执行，请先停止后再安装",
+    ) {
+        val workspace = dao.getById(id) ?: return@withExclusive false
         require(workspace.capabilities().rootfs) { "Rootfs is not available for ${workspace.type} workspaces" }
         updateShellState(workspace, WorkspaceShellStatus.INSTALLING.name)
         try {
@@ -423,9 +459,11 @@ class WorkspaceRepository private constructor(
         readFromBackend(id) { it.fileSize(area, path) }
 
     suspend fun resolveFile(id: String, area: WorkspaceStorageArea, path: String): File? =
-        withContext(Dispatchers.IO) {
-            val workspace = dao.getById(id) ?: return@withContext null
-            runCatching { backendOf(workspace).localFile(area, path) }.getOrNull()?.takeIf { it.isFile }
+        activityGate.withShared(id) {
+            withContext(Dispatchers.IO) {
+                val workspace = dao.getById(id) ?: return@withContext null
+                runCatching { backendOf(workspace).localFile(area, path) }.getOrNull()?.takeIf { it.isFile }
+            }
         }
 
     suspend fun exportFile(
@@ -446,9 +484,11 @@ class WorkspaceRepository private constructor(
 
     suspend fun absoluteFileSize(id: String, path: String): Long = readFromBackend(id) { it.absoluteFileSize(path) }
 
-    suspend fun resolveAbsoluteFile(id: String, path: String): File? = withContext(Dispatchers.IO) {
-        val workspace = dao.getById(id) ?: return@withContext null
-        runCatching { backendOf(workspace).localAbsoluteFile(path) }.getOrNull()?.takeIf { it.isFile }
+    suspend fun resolveAbsoluteFile(id: String, path: String): File? = activityGate.withShared(id) {
+        withContext(Dispatchers.IO) {
+            val workspace = dao.getById(id) ?: return@withContext null
+            runCatching { backendOf(workspace).localAbsoluteFile(path) }.getOrNull()?.takeIf { it.isFile }
+        }
     }
 
     suspend fun shell(id: String): String = readFromBackend(id) { it.shell() }
@@ -475,7 +515,7 @@ class WorkspaceRepository private constructor(
         source: String,
         target: String,
         overwrite: Boolean,
-    ): WorkspaceFileEntry = lifecycleMutex.withLock {
+    ): WorkspaceFileEntry = activityGate.withShared(id) {
         val workspace = dao.getById(id) ?: error("Workspace not found: $id")
         require(!workspace.isSsh()) { "Moving files is not supported by remote workspaces" }
         withContext(Dispatchers.IO) {
@@ -497,13 +537,15 @@ class WorkspaceRepository private constructor(
     }
 
     suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) {
-        lifecycleMutex.withLock {
-            val workspace = dao.getById(id) ?: return@withLock false
+        activityGate.withExclusive(id, busyMessage = "工作区仍有命令在执行，请先停止后再删除") {
+            val workspace = dao.getById(id) ?: return@withExclusive false
             withContext(NonCancellable) {
-                dao.deleteById(id)
+                lifecycleMutex.withLock {
+                    dao.deleteById(id)
+                    cleanupAssistantReferences(id)
+                }
                 sshPool?.close(id)
                 if (workspace.capabilities().localFiles) manager.deleteWorkspace(workspace.root)
-                cleanupAssistantReferences(id)
             }
             true
         }
@@ -679,11 +721,14 @@ class WorkspaceRepository private constructor(
     }
 
     private suspend fun <T> readFromBackend(id: String, block: (WorkspaceBackend) -> T): T {
-        val workspace = dao.getById(id) ?: error("Workspace not found: $id")
         return try {
-            lifecycleMutex.withLock {
+            activityGate.withShared(id) {
+                // A queued delete or SSH reconfiguration may have completed while we waited.
+                val workspace = dao.getById(id) ?: error("Workspace not found: $id")
                 runInterruptible(Dispatchers.IO) { block(backendOf(workspace)) }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             throw e
@@ -691,10 +736,7 @@ class WorkspaceRepository private constructor(
     }
 
     private suspend fun <T> withBackend(id: String, block: (WorkspaceBackend) -> T): T =
-        lifecycleMutex.withLock {
-            val workspace = dao.getById(id) ?: error("Workspace not found: $id")
-            withContext(Dispatchers.IO) { block(backendOf(workspace)) }
-        }
+        readFromBackend(id, block)
 
     private suspend fun restoreShellState(workspace: WorkspaceEntity) {
         updateShellState(workspace.id, workspace.shellStatus)

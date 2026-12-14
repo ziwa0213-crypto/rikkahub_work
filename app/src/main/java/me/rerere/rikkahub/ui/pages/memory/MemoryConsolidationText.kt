@@ -9,6 +9,7 @@ import me.rerere.rikkahub.data.model.memoryTitleOf
 /** 一句话说明一次整理的结果 */
 @Composable
 internal fun MemoryConsolidationRun.resultText(): String = when {
+    error != null && compressed -> stringResource(R.string.memory_dream_compressed_retry) + "\n" + error
     error != null -> stringResource(R.string.assistant_page_memory_dream_failed, error)
     !hasChanges -> stringResource(R.string.assistant_page_memory_dream_no_changes)
     else -> stringResource(

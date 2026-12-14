@@ -189,7 +189,7 @@ private val MEMORY_FULL_REVIEW_PROMPT = """
 """.trimIndent()
 
 /** 后台记忆整理的 system prompt；[fullReview] 时除了提取新对话，还把整个记忆库清理一遍 */
-internal fun buildMemoryConsolidationPrompt(fullReview: Boolean): String = buildString {
+internal fun buildLegacyMemoryConsolidationPrompt(fullReview: Boolean): String = buildString {
     appendLine(MEMORY_CONSOLIDATION_INTRO)
     appendLine()
     appendLine(MEMORY_FORMAT_PROMPT)
@@ -201,6 +201,13 @@ internal fun buildMemoryConsolidationPrompt(fullReview: Boolean): String = build
         append(MEMORY_FULL_REVIEW_PROMPT)
     }
 }
+
+internal fun buildMemoryConsolidationPrompt(fullReview: Boolean): String =
+    buildLegacyMemoryConsolidationPrompt(fullReview).replace(
+        "Most runs should produce zero to two records, often zero. If nothing is worth recording, finish without calling any tool.",
+        "Write every new fact that passes the [stated] test; there is no arbitrary record count limit."
+    ) + "\n\n" + ENTITY_REVIEW + "\nKeep the [stated] evidence and sensitive-information rules above. " +
+        "Chronicles are optional in work mode; never store assistant suggestions as user facts.\n" + CHRONICLE_FORMAT
 
 private val MEMORY_CHARACTER_INTRO = """
     You are the memory organizer for a role-play character. You are given the character's memory store (a set of Markdown files), a summary of earlier conversation, and the role-play turns that finished since the store was last organized.
@@ -239,13 +246,13 @@ private val MEMORY_CHARACTER_WORKFLOW = """
 
     Prefer concrete over vague: "user hates being called 小X" beats "user has preferences about names".
 
-    Never record: the character's inventions that the user did not accept, one-off small talk with no lasting value, or anything you would have to guess.
+    Never record inventions that were not accepted or anything you would have to guess. Preserve grounded small details that may be referred to later.
 
     ## Where to write
 
     The store is organized by topic, one file per topic. Start from the existing listing; create a new file when a topic has no home.
 
-    Suggested layout — adapt to what the role-play actually needs, do not force every file into existence:
+    Layout — create every file needed by the evidence:
 
     - /profile.md — the user as a person. Keep it short; it is injected into every turn.
     - /style/voice.md — how the user speaks and how the character should answer.
@@ -265,9 +272,9 @@ private val MEMORY_CHARACTER_WORKFLOW = """
 
     ## How much to write
 
-    Most runs should produce one to four records. Zero only when the turns really contain nothing durable.
+    Every nonempty segment must add to or update a chronicle, alongside entity files. There is no arbitrary record count limit.
     Write a fact when it is grounded and likely to matter in a future session. Do not wait for the user to repeat it.
-    Never invent. If the turns only contain small talk, record nothing.
+    Never invent. Short low-information replies belong in an adjacent content section, not a separate section.
     When done, output one line: what you wrote, or "none".
 """.trimIndent()
 
@@ -284,6 +291,8 @@ private val MEMORY_CHARACTER_FULL_REVIEW = """
     - Call memory_delete only for a file left with no entries after its lines were moved.
 
     Do not drop a fact because it looks unimportant, and do not add anything that is not already in the store or in the new turns. Changing nothing is a valid outcome.
+    Chronicle exceptions: inspect their outlines, then read individual sections; never request full-volume
+    content. Keep the chronicle heading/outline format, rather than converting it to ordinary fact bullets.
 """.trimIndent()
 
 internal fun buildCharacterMemoryConsolidationPrompt(fullReview: Boolean): String = buildString {
@@ -294,12 +303,24 @@ internal fun buildCharacterMemoryConsolidationPrompt(fullReview: Boolean): Strin
     appendLine(MEMORY_FORMAT_PROMPT)
     appendLine()
     append(MEMORY_CHARACTER_WORKFLOW)
+    appendLine()
+    appendLine(ENTITY_REVIEW)
+    appendLine(CHRONICLE_FORMAT)
     if (fullReview) {
         appendLine()
         appendLine()
         append(MEMORY_CHARACTER_FULL_REVIEW)
     }
 }
+
+internal fun buildGroupMemoryConsolidationPrompt(fullReview: Boolean): String =
+    buildCharacterMemoryConsolidationPrompt(fullReview) + "\n" + """
+        This is a group conversation with multiple speakers, not a one-to-one role-play.
+        Attribute every record and quote to the provided GroupSender member name; never guess a speaker.
+        Distinguish publicly shared group information from information explicitly identified as private
+        to one member. Never present private information as common knowledge. Record changes in
+        relationships between members and keep their different viewpoints distinct.
+    """.trimIndent()
 
 /** 主对话 system prompt 里的记忆片段：全文注入 profile 和 preferences，其余文件只给清单 */
 internal fun buildMemoryPrompt(files: List<MemoryFile>): String = buildString {
@@ -323,7 +344,8 @@ internal fun buildReferenceMemoryPrompt(files: List<MemoryFile>): String = build
     var remaining = 12_000
     for (file in files.sortedBy { it.path }) {
         if (remaining <= 0) break
-        val body = file.body.trim().replace("</reference_memories>", "&lt;/reference_memories&gt;")
+        val body = (if (file.isChronicle) file.chronicleSummary else file.body).trim()
+            .replace("</reference_memories>", "&lt;/reference_memories&gt;")
         val excerpt = (file.path + ":\n" + body).take(remaining.coerceAtMost(3000))
         appendLine(excerpt)
         remaining -= excerpt.length + 1
@@ -418,6 +440,7 @@ private fun StringBuilder.appendMemoryState(files: List<MemoryFile>, excludeMigr
         listed.forEach { appendLine(it.toListingLine()) }
     }
     appendLine("</memory_listing>")
+    appendChronicleState(files)
 }
 
 private fun StringBuilder.appendPinnedFile(tag: String, file: MemoryFile?, excludeMigrated: Boolean = false) {

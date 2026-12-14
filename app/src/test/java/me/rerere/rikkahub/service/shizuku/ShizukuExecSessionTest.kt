@@ -5,18 +5,25 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class ShizukuExecSessionTest {
     @get:Rule val temporary = TemporaryFolder()
-    private fun request(session: ShizukuExecSession, token: String = session.token, args: List<String> = listOf("screencap", "-p")): ByteArray =
+    private fun request(session: ShizukuExecSession, token: String = session.token, args: List<String>? = listOf("screencap", "-p")): ByteArray =
         Socket("127.0.0.1", session.port).use { socket ->
             socket.soTimeout = 5000
+            val frame = ByteArrayOutputStream().apply {
+                write("$token\n".toByteArray())
+                args?.let { argv ->
+                    write("${argv.size}\n".toByteArray())
+                    argv.forEach { write(it.toByteArray()); write(0) }
+                }
+            }.toByteArray()
             socket.getOutputStream().apply {
-                write("$token\n${args.size}\n".toByteArray())
-                args.forEach { write(it.toByteArray()); write(0) }
+                write(frame)
                 flush()
             }
             socket.getInputStream().readBytes()
@@ -30,7 +37,9 @@ class ShizukuExecSessionTest {
         })
         session.use {
             assertArrayEquals("0\n".toByteArray() + binary, request(it))
-            assertTrue(request(it, token = "wrong").decodeToString().startsWith("1\n"))
+            // Authentication is rejected before argc/argv is read. Do not race the intentional
+            // server close by continuing to write arguments after an invalid token.
+            assertTrue(request(it, token = "wrong", args = null).decodeToString().startsWith("1\n"))
             assertTrue(request(it, args = listOf("sh", "-c", "id")).decodeToString().startsWith("1\n"))
             authorized.set(false)
             assertTrue(request(it).decodeToString().startsWith("1\n"))

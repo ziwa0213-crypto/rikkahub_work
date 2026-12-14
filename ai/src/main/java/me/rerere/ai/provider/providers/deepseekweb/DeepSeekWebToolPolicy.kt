@@ -10,7 +10,7 @@ object DeepSeekWebToolPolicy {
     val baseAllowedNames = setOf(
         "calendar_query", "get_time_info", "get_screen_time",
         "recent_chats", "conversation_search", "ask_user", "text_to_speech",
-        "search_web", "scrape_web", "clipboard_tool", "workspace_read_file", "memory_read", "memory_list",
+        "search_web", "scrape_web", "clipboard_tool", "workspace_read_file", "memory_read", "memory_list", "memory_outline",
         "presence_now", "presence_notifications", "presence_media", "presence_screen", "presence_screenshot",
     )
 

@@ -150,7 +150,8 @@ class ChatToolFactory(
                 add(me.rerere.rikkahub.data.ai.tools.pulse.pulseTaskTool(pulseTasks))
             }
             if (assistant.enableMemory) {
-                addAll(buildMemoryTools(memoryRepository, memoryScope ?: assistant.memoryId))
+                addAll(buildMemoryTools(memoryRepository, memoryScope ?: assistant.memoryId,
+                    chronicles = assistant.id != me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID))
                 // Register even for an empty store, so the first explicit request can be saved.
                 if (mode !=
                     AssistantMode.ROLE) {

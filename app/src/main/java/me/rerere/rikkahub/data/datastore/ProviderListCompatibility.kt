@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.data.datastore
 
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -13,9 +14,14 @@ import me.rerere.ai.provider.ProviderSetting
 object ProviderListCompatSerializer :
     JsonTransformingSerializer<List<ProviderSetting>>(ListSerializer(ProviderSetting.serializer())) {
     override fun transformDeserialize(element: JsonElement): JsonElement {
-        val array = element as? JsonArray ?: return element
+        val array = element as? JsonArray ?: throw SerializationException("Expected a provider list")
         return JsonArray(array.filterNot { item ->
-            ((item as? JsonObject)?.get("type") as? JsonPrimitive)?.contentOrNull == "local_llamacpp"
+            val provider = item as? JsonObject ?: throw SerializationException("Expected a provider object")
+            val type = provider["type"]
+            if (type != null && (type !is JsonPrimitive || !type.isString)) {
+                throw SerializationException("Expected a string provider type")
+            }
+            (type as? JsonPrimitive)?.contentOrNull == "local_llamacpp"
         })
     }
 }

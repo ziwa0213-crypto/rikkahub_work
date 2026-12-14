@@ -133,8 +133,10 @@ private const val READ_MESSAGE_LENGTH = 12_000
 fun createMemoryConversationTools(
     conversationRepo: ConversationRepository,
     assistantIds: Set<Uuid>,
+    allowedConversationIds: Set<Uuid>? = null,
 ): List<Tool> = listOf(
-    conversationSearchTool { query -> conversationRepo.searchMessagesOfAssistants(query, assistantIds) },
+    conversationSearchTool { query -> conversationRepo.searchMessagesOfAssistants(query, assistantIds)
+        .filter { allowedConversationIds == null || it.conversationId in allowedConversationIds.map(Uuid::toString) } },
     Tool(
         name = "conversation_read",
         description = """
@@ -169,7 +171,7 @@ fun createMemoryConversationTools(
             val conversation = args["conversation_id"]?.jsonPrimitive?.contentOrNull
                 ?.let { id -> runCatching { Uuid.parse(id) }.getOrNull() }
                 ?.let { id -> conversationRepo.getConversationById(id) }
-                ?.takeIf { conversation -> conversation.assistantId in assistantIds }
+                ?.takeIf { conversation -> isMemoryConversationAllowed(conversation, assistantIds, allowedConversationIds) }
                 ?: error("conversation not found")
             val offset = (args["offset"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
             val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: READ_DEFAULT_LIMIT).coerceIn(1, READ_MAX_LIMIT)
@@ -196,3 +198,6 @@ fun createMemoryConversationTools(
 /** 当前分支上用户和助手的消息，位置编号以这个列表为准 */
 internal fun Conversation.dialogueMessages(): List<UIMessage> =
     currentMessages.filter { it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT }
+
+internal fun isMemoryConversationAllowed(conversation: Conversation, assistantIds: Set<Uuid>, allowedConversationIds: Set<Uuid>?): Boolean =
+    conversation.assistantId in assistantIds && (allowedConversationIds == null || conversation.id in allowedConversationIds)

@@ -111,7 +111,7 @@ class AnySearchServiceTest {
         assertEquals("", options.apiKey)
         assertSame(AnySearchService, SearchService.getService(options))
         assertNotNull(AnySearchService.scrapingParameters(options))
-        assertEquals(listOf("DeepSeek", "AnySearch"), SearchServiceOptions.TYPES.values.toList().takeLast(2))
+        assertEquals(listOf("DeepSeek", "AnySearch", "Kimi"), SearchServiceOptions.TYPES.values.toList().takeLast(3))
     }
 
     private fun body(request: Request) = Buffer().also { request.body!!.writeTo(it) }.readUtf8()

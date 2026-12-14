@@ -91,12 +91,18 @@ class AliyunMediaGenerationProviderTest {
             generation.buildBody(wan, MediaGenerationRequest(prompt = "cat", aspectRatio = "16:9"))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            generation.buildBody(wan, MediaGenerationRequest(inputs = listOf(MediaGenerationInput.Image("https://e.com/a.png"))))
+            generation.buildBody(
+                wan,
+                MediaGenerationRequest(inputs = listOf(MediaGenerationInput.Image("https://e.com/a.png")))
+            )
         }
         assertThrows(IllegalArgumentException::class.java) {
             generation.buildBody(
                 wan,
-                MediaGenerationRequest(prompt = "cat", inputs = listOf(MediaGenerationInput.Audio("https://e.com/a.mp3"))),
+                MediaGenerationRequest(
+                    prompt = "cat",
+                    inputs = listOf(MediaGenerationInput.Audio("https://e.com/a.mp3"))
+                ),
             )
         }
     }
@@ -180,17 +186,21 @@ class AliyunMediaGenerationProviderTest {
         })
         // 不含占位符的地址（如旧的 dashscope 域名）原样使用，不需要 workspaceId
         val setting = MediaGenerationProviderSetting.Aliyun(apiKey = "key", baseUrl = "https://dash.example.com/api/v1")
-        val video = setting.models.single { it.kind == MediaKind.VIDEO }
+        val videos = setting.models.filter { it.kind == MediaKind.VIDEO }
+        assertEquals(setOf("wan3.0-video", "happywan"), videos.map { it.modelId }.toSet())
 
         val image = manager.generate(setting, wan, MediaGenerationRequest(prompt = "cat")).toList().single()
         assertEquals(MediaGenerationStatus.SUCCEEDED, image.status)
         assertEquals("aliyun", image.provider)
         assertTrue(manager.query(setting, wan, image.id).exceptionOrNull() is UnsupportedOperationException)
 
-        val clip = manager.create(setting, video, MediaGenerationRequest(prompt = "cat")).getOrThrow()
-        assertEquals(MediaGenerationStatus.QUEUED, clip.status)
+        videos.forEach { video ->
+            val clip = manager.create(setting, video, MediaGenerationRequest(prompt = "cat")).getOrThrow()
+            assertEquals(MediaGenerationStatus.QUEUED, clip.status)
+        }
 
-        val (imageRequest, videoRequest) = requests
+        assertEquals(1 + videos.size, requests.size)
+        val imageRequest = requests.first()
         assertEquals(
             "https://dash.example.com/api/v1/services/aigc/multimodal-generation/generation",
             imageRequest.url.toString(),
@@ -198,11 +208,16 @@ class AliyunMediaGenerationProviderTest {
         assertEquals("Bearer key", imageRequest.header("Authorization"))
         // 图像走同步接口，不带异步头
         assertNull(imageRequest.header("X-DashScope-Async"))
-        assertEquals(
-            "https://dash.example.com/api/v1/services/aigc/video-generation/video-synthesis",
-            videoRequest.url.toString(),
-        )
-        assertEquals("enable", videoRequest.header("X-DashScope-Async"))
+        requests.drop(1).zip(videos).forEach { (videoRequest, video) ->
+            assertEquals(
+                "https://dash.example.com/api/v1/services/aigc/video-generation/video-synthesis",
+                videoRequest.url.toString(),
+            )
+            assertEquals("Bearer key", videoRequest.header("Authorization"))
+            assertEquals("enable", videoRequest.header("X-DashScope-Async"))
+            val body = okio.Buffer().also { videoRequest.body!!.writeTo(it) }.readUtf8()
+            assertEquals(JsonPrimitive(video.modelId), parse(body)["model"])
+        }
     }
 
     @Test
@@ -221,19 +236,20 @@ class AliyunMediaGenerationProviderTest {
             }
         })
         val setting = MediaGenerationProviderSetting.Aliyun(apiKey = "key", workspaceId = " llm-abc ")
-        val video = setting.models.single { it.kind == MediaKind.VIDEO }
+        val videos = setting.models.filter { it.kind == MediaKind.VIDEO }
+        assertEquals(setOf("wan3.0-video", "happywan"), videos.map { it.modelId }.toSet())
 
         manager.create(setting, wan, MediaGenerationRequest(prompt = "cat")).getOrThrow()
-        manager.create(setting, video, MediaGenerationRequest(prompt = "cat")).getOrThrow()
-        manager.query(setting, video, "t1").getOrThrow()
+        videos.forEach { video ->
+            manager.create(setting, video, MediaGenerationRequest(prompt = "cat")).getOrThrow()
+            manager.query(setting, video, "t1").getOrThrow()
+        }
 
         val base = "https://llm-abc.cn-beijing.maas.aliyuncs.com/api/v1"
         assertEquals(
-            listOf(
-                "$base/services/aigc/multimodal-generation/generation",
-                "$base/services/aigc/video-generation/video-synthesis",
-                "$base/tasks/t1",
-            ),
+            listOf("$base/services/aigc/multimodal-generation/generation") + videos.flatMap {
+                listOf("$base/services/aigc/video-generation/video-synthesis", "$base/tasks/t1")
+            },
             requests.map { it.url.toString() },
         )
 
@@ -248,12 +264,15 @@ class AliyunMediaGenerationProviderTest {
     fun aliyunRequiresWorkspaceIdForTheWorkspaceDomain() = runBlocking {
         val manager = MediaGenerationManager(fakeClient { error("missing workspaceId must not hit the network") })
         val setting = MediaGenerationProviderSetting.Aliyun(apiKey = "key")
-        val video = setting.models.single { it.kind == MediaKind.VIDEO }
+        val videos = setting.models.filter { it.kind == MediaKind.VIDEO }
+        assertEquals(setOf("wan3.0-video", "happywan"), videos.map { it.modelId }.toSet())
 
         val request = MediaGenerationRequest(prompt = "cat")
         assertTrue(manager.create(setting, wan, request).exceptionOrNull() is IllegalArgumentException)
-        assertTrue(manager.create(setting, video, request).exceptionOrNull() is IllegalArgumentException)
-        assertTrue(manager.query(setting, video, "t1").exceptionOrNull() is IllegalArgumentException)
+        videos.forEach { video ->
+            assertTrue(manager.create(setting, video, request).exceptionOrNull() is IllegalArgumentException)
+            assertTrue(manager.query(setting, video, "t1").exceptionOrNull() is IllegalArgumentException)
+        }
     }
 
     @Test

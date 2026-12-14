@@ -1,8 +1,5 @@
 package me.rerere.ai.provider.providers.claude
 
-import me.rerere.ai.provider.ProviderHttpException
-import me.rerere.ai.provider.providerStreamFailure
-
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -38,19 +35,20 @@ import me.rerere.ai.core.TokenUsage
 import me.rerere.ai.core.merge
 import me.rerere.ai.core.sum
 import me.rerere.ai.provider.BuiltInTools
-import me.rerere.ai.provider.providers.isDeepSeekDialect
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import me.rerere.ai.provider.ClaudePromptCacheTtl
 import me.rerere.ai.provider.ImageGenerationParams
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.Provider
+import me.rerere.ai.provider.ProviderHttpException
 import me.rerere.ai.provider.ProviderQuota
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.provider.TextGenerationResult
+import me.rerere.ai.provider.providerStreamFailure
 import me.rerere.ai.provider.providers.PartGroup
 import me.rerere.ai.provider.providers.groupPartsByToolBoundary
+import me.rerere.ai.provider.providers.isDeepSeekDialect
 import me.rerere.ai.provider.runQuotaQuery
 import me.rerere.ai.provider.stream.SseEvent
 import me.rerere.ai.ui.ClaudeReasoningMetadata
@@ -71,6 +69,7 @@ import me.rerere.ai.util.configureSessionHeaders
 import me.rerere.ai.util.encodeBase64
 import me.rerere.ai.util.json
 import me.rerere.ai.util.logRequestBody
+import me.rerere.ai.util.logResponseContent
 import me.rerere.ai.util.mergeCustomBody
 import me.rerere.ai.util.mergeCustomHeaders
 import me.rerere.ai.util.parseErrorDetail
@@ -78,6 +77,7 @@ import me.rerere.ai.util.stringSafe
 import me.rerere.common.http.await
 import me.rerere.common.http.jsonPrimitiveOrNull
 import me.rerere.common.http.sse.newEventSource
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -386,7 +386,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                 type: String?,
                 data: String
             ) {
-                Log.d(TAG, "onEvent: type=$type, data=$data")
+                logResponseContent(TAG) { "onEvent: type=$type, data=$data" }
                 try {
                     val result = decoder.accept(SseEvent(id = id, event = type, data = data))
                     sendChunks(result.chunks)
@@ -406,7 +406,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                 try {
                     if (!bodyRaw.isNullOrBlank()) {
                         val bodyElement = Json.parseToJsonElement(bodyRaw)
-                        Log.i(TAG, "Error response: $bodyElement")
+                        logResponseContent(TAG) { "Error response: $bodyElement" }
                         exception = bodyElement.parseErrorDetail()
                     }
                 } catch (e: Throwable) {
@@ -525,22 +525,25 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                 }
                 (if (forceWebSearchForTools) params.model.tools + BuiltInTools.Search else params.model.tools)
                     .distinct().forEach { builtInTool ->
-                    when (builtInTool) {
-                        BuiltInTools.Search -> add(buildJsonObject {
-                            put("type", if (deepSeek) "deepseek_web_search" else "web_search_20250305")
-                            put("name", if (deepSeek) "deepseek_web_search" else "web_search")
-                        })
-                        BuiltInTools.ReadUrl -> if (isDeepSeekDialect(providerSetting.baseUrl.toHttpUrl().host, params.model.modelId)) {
-                            add(buildJsonObject {
-                                put("type", "deepseek_read_url")
-                                put("name", "deepseek_read_url")
+                        when (builtInTool) {
+                            BuiltInTools.Search -> add(buildJsonObject {
+                                put("type", if (deepSeek) "deepseek_web_search" else "web_search_20250305")
+                                put("name", if (deepSeek) "deepseek_web_search" else "web_search")
                             })
+                            BuiltInTools.ReadUrl -> if (isDeepSeekDialect(
+                                    providerSetting.baseUrl.toHttpUrl().host,
+                                    params.model.modelId
+                                )) {
+                                add(buildJsonObject {
+                                    put("type", "deepseek_read_url")
+                                    put("name", "deepseek_read_url")
+                                })
+                            }
+                            BuiltInTools.UrlContext,
+                            BuiltInTools.ImageGeneration,
+                            -> Unit
                         }
-                        BuiltInTools.UrlContext,
-                        BuiltInTools.ImageGeneration,
-                        -> Unit
                     }
-                }
             }
             if (toolDefinitions.isNotEmpty()) {
                 putJsonArray("tools") {

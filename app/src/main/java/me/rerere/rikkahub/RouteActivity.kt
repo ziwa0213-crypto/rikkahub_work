@@ -29,11 +29,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -157,6 +161,10 @@ import me.rerere.rikkahub.ui.pages.log.LogPage
 import me.rerere.rikkahub.ui.pages.mediacreation.MediaCreationPage
 import me.rerere.rikkahub.ui.pages.mediacreation.MediaCreationSessionsPage
 import me.rerere.rikkahub.ui.pages.search.SearchPage
+import me.rerere.rikkahub.ui.pages.home.HomeDetailPlaceholder
+import me.rerere.rikkahub.ui.pages.home.HomePage
+import me.rerere.rikkahub.ui.pages.home.homePaneDirective
+import me.rerere.rikkahub.ui.pages.home.ProfilePage
 import me.rerere.rikkahub.ui.pages.setting.SettingAboutPage
 import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesPage
 import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesThemePage
@@ -322,7 +330,14 @@ class RouteActivity : ComponentActivity() {
         lifecycleScope.launch {
             val launch = destinationForIntent(intent) ?: return@launch
             synchronizeLaunchMode(launch.second)
-            if (backStack.lastOrNull() != launch.first) backStack.add(launch.first)
+            val navigator = Navigator(backStack)
+            when {
+                navigator.isImMode && launch.first is Screen.Chat && launch.second == UiMode.CHAT ->
+                    navigator.navigateToChat(launch.first as Screen.Chat)
+                navigator.isImMode && launch.second != null && launch.second != UiMode.CHAT ->
+                    navigator.clearAndNavigate(launch.first)
+                backStack.lastOrNull() != launch.first -> backStack.add(launch.first)
+            }
         }
     }
 
@@ -432,6 +447,7 @@ class RouteActivity : ComponentActivity() {
             return
         }
 
+        val startupImMode = remember { readBooleanPreference(IM_MODE_PREFERENCE, false) }
         var startScreen by remember { mutableStateOf<Screen?>(null) }
         var startupTransfer by remember { mutableStateOf(false) }
         val startupIntent = remember { pendingIntents.removeFirstOrNull() }
@@ -458,6 +474,11 @@ class RouteActivity : ComponentActivity() {
                 return@LaunchedEffect
             }
             if (!loaded.defaultModeChosen) return@LaunchedEffect
+            if (startupImMode) {
+                synchronizeLaunchMode(UiMode.CHAT)
+                startScreen = Screen.Home
+                return@LaunchedEffect
+            }
             val mode = loaded.launchMode()
             synchronizeLaunchMode(mode)
             startScreen = when (mode) {
@@ -516,7 +537,16 @@ class RouteActivity : ComponentActivity() {
             Box(modifier = Modifier.fillMaxSize())
             return
         }
-        val backStack = rememberNavBackStack(initialScreen)
+        val imRoot = startupImMode && startupDestination?.second.let { it == null || it == UiMode.CHAT }
+        val initialStack = if (imRoot && initialScreen != Screen.Home) {
+            arrayOf<NavKey>(Screen.Home, initialScreen)
+        } else arrayOf<NavKey>(initialScreen)
+        val backStack = rememberNavBackStack(*initialStack)
+        val imMode by remember(backStack) { derivedStateOf { backStack.firstOrNull() == Screen.Home } }
+        val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(
+            backNavigationBehavior = BackNavigationBehavior.PopLatest,
+            directive = homePaneDirective(),
+        )
         LaunchedEffect(startupTransfer) {
             if (startupTransfer) {
                 backStack.add(Screen.CharacterTransfer)
@@ -569,6 +599,7 @@ class RouteActivity : ComponentActivity() {
                             rememberViewModelStoreNavEntryDecorator(),
                         ),
                         modifier = Modifier.fillMaxSize(),
+                        sceneStrategies = listOf(listDetailStrategy),
                         // 同一帧内连续两次返回时 NavDisplay 的返回状态还没更新，会多回调一次，不加判断会把栈弹空
                         onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
                         transitionSpec = {
@@ -597,15 +628,34 @@ class RouteActivity : ComponentActivity() {
                                 me.rerere.rikkahub.ui.pages.pulse.PulseBackgroundSettingsPage()
                             }
                             entry<Screen.Chat>(
-                                metadata = NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() }
-                                    + NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
+                                // 经典模式下聊天页是栈底，切换会话用淡入淡出；
+                                // IM 模式下它是从 Home 推进来的二级页面，宽屏时作为 Home 右侧的详情栏
+                                metadata = if (imMode) {
+                                    ListDetailSceneStrategy.detailPane()
+                                } else {
+                                    NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() } +
+                                        NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
+                                }
                             ) { key ->
                                 ChatPage(
                                     id = Uuid.parse(key.id),
                                     text = key.text,
                                     files = key.files.map { it.toUri() },
-                                    nodeId = key.nodeId?.let { Uuid.parse(it) }
+                                    nodeId = key.nodeId?.let { Uuid.parse(it) },
+                                    assistantId = key.assistantId?.let { Uuid.parse(it) },
                                 )
+                            }
+
+                            entry<Screen.Home>(
+                                metadata = ListDetailSceneStrategy.listPane(
+                                    detailPlaceholder = { HomeDetailPlaceholder() },
+                                ),
+                            ) {
+                                HomePage()
+                            }
+
+                            entry<Screen.Profile> {
+                                ProfilePage()
                             }
 
                             entry<Screen.ShareHandler> { key ->
@@ -963,7 +1013,17 @@ class RouteActivity : ComponentActivity() {
     }
 }
 
+const val IM_MODE_PREFERENCE = "im_mode"
+
 sealed interface Screen : NavKey {
+    /** IM 模式的首页（会话 / 助手 tab），只在 IM 模式下作为栈底出现 */
+    @Serializable
+    data object Home : Screen
+
+    /** IM 模式下的个人页：资料、更新/备份提醒和原来抽屉里的各个入口 */
+    @Serializable
+    data object Profile : Screen
+
     @Serializable
     data object Pulse : Screen
 
@@ -978,7 +1038,9 @@ sealed interface Screen : NavKey {
         val id: String,
         val text: String? = null,
         val files: List<String> = emptyList(),
-        val nodeId: String? = null
+        val nodeId: String? = null,
+        // 会话还不存在时用哪个助手新建；为空则用当前助手，会话已存在时忽略
+        val assistantId: String? = null,
     ) : Screen
 
     @Serializable

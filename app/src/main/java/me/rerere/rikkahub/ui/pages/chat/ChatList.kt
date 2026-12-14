@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.chat
 
 import androidx.activity.compose.LocalActivity
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -124,6 +125,7 @@ fun ChatList(
     val currentPreviewMode by rememberUpdatedState(previewMode)
     val currentOnPreviewModeChange by rememberUpdatedState(onPreviewModeChange)
     val currentConversation by rememberUpdatedState(conversation)
+    val swipeToConversationMap by rememberUpdatedState(settings.displaySetting.swipeToConversationMap)
     val layoutDirection = LocalLayoutDirection.current
     val layoutDirectionSign = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
     // 概览页只在露出来的时候组合，平时不占资源
@@ -140,7 +142,7 @@ fun ChatList(
                     progress = previewProgress,
                     scope = scope,
                     layoutDirection = layoutDirection,
-                    canEnterPreview = { currentConversation.messageNodes.isNotEmpty() },
+                    canEnterPreview = { swipeToConversationMap && currentConversation.messageNodes.isNotEmpty() },
                     isPreviewMode = { currentPreviewMode },
                     onPreviewModeChange = { currentOnPreviewModeChange(it) },
                 ),

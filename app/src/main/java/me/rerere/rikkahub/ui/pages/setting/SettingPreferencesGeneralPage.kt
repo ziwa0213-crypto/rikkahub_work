@@ -18,6 +18,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -33,6 +35,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+import me.rerere.rikkahub.IM_MODE_PREFERENCE
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -56,6 +59,7 @@ import org.koin.androidx.compose.koinViewModel
 @Composable
 fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var alarmOverlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     LifecycleResumeEffect(context) {
         alarmOverlayAllowed = Settings.canDrawOverlays(context)
@@ -145,7 +149,26 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                     "create_new_conversation_on_start",
                     true
                 )
+                var imMode by rememberSharedPreferenceBoolean(IM_MODE_PREFERENCE, false)
+                val navController = LocalNavController.current
                 CardGroup {
+                    switchItem(
+                        checked = imMode,
+                        onCheckedChange = { enabled ->
+                            imMode = enabled
+                            if (enabled) {
+                                scope.launch {
+                                    vm.updateSettingsAndAwait { latest -> latest.copy(uiMode = UiMode.CHAT) }
+                                    // Do not keep a role/group/pulse conversation underneath the work-only IM home.
+                                    navController.clearAndNavigate(Screen.Home)
+                                }
+                            } else {
+                                navController.applyImMode(false)
+                            }
+                        },
+                        supportingContent = { Text(stringResource(R.string.setting_page_im_mode_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_page_im_mode)) },
+                    )
                     switchItem(
                         checked = createNewConversationOnStart,
                         onCheckedChange = { createNewConversationOnStart = it },
@@ -192,6 +215,12 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                             )
                         }
                     }
+                    switchItem(
+                        checked = displaySetting.swipeToConversationMap,
+                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(swipeToConversationMap = it)) },
+                        supportingContent = { Text(stringResource(R.string.setting_display_page_swipe_to_conversation_map_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_swipe_to_conversation_map_title)) },
+                    )
                 }
             }
 

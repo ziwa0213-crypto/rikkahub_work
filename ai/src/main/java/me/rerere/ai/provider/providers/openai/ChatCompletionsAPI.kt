@@ -31,22 +31,27 @@ import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.TokenUsage
-import me.rerere.ai.provider.Modality
-import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.ClientContext
-import me.rerere.ai.provider.providers.isDeepSeekDialect
-import me.rerere.ai.ui.ServerToolMetadata
-import me.rerere.ai.ui.ServerToolProtocol
+import me.rerere.ai.provider.Modality
+import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
+import me.rerere.ai.provider.ProviderHttpException
+import me.rerere.ai.provider.ProviderResponseException
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.provider.TextGenerationResult
+import me.rerere.ai.provider.VideoInputException
+import me.rerere.ai.provider.providerStreamFailure
 import me.rerere.ai.provider.providers.PartGroup
 import me.rerere.ai.provider.providers.groupPartsByToolBoundary
+import me.rerere.ai.provider.providers.isDeepSeekDialect
 import me.rerere.ai.provider.stream.SseEvent
+import me.rerere.ai.provider.validateVideoInput
 import me.rerere.ai.registry.ModelRegistry
 import me.rerere.ai.ui.OpenRouterReasoningMetadata
+import me.rerere.ai.ui.ServerToolMetadata
+import me.rerere.ai.ui.ServerToolProtocol
 import me.rerere.ai.ui.StreamChunk
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessageAnnotation
@@ -57,13 +62,9 @@ import me.rerere.ai.util.KeyRoulette
 import me.rerere.ai.util.configureReferHeaders
 import me.rerere.ai.util.configureSessionHeaders
 import me.rerere.ai.util.encodeBase64
-import me.rerere.ai.provider.VideoInputException
-import me.rerere.ai.provider.ProviderHttpException
-import me.rerere.ai.provider.providerStreamFailure
-import me.rerere.ai.provider.ProviderResponseException
-import me.rerere.ai.provider.validateVideoInput
 import me.rerere.ai.util.json
 import me.rerere.ai.util.logRequestBody
+import me.rerere.ai.util.logResponseContent
 import me.rerere.ai.util.mergeCustomBody
 import me.rerere.ai.util.mergeCustomHeaders
 import me.rerere.ai.util.parseErrorDetail
@@ -202,7 +203,7 @@ class ChatCompletionsAPI(
                 type: String?,
                 data: String
             ) {
-                Log.d(TAG, "onEvent: $data")
+                logResponseContent(TAG) { "onEvent: $data" }
                 try {
                     val result = decoder.accept(SseEvent(id = id, event = type, data = data))
                     sendChunks(result.chunks)
@@ -222,7 +223,7 @@ class ChatCompletionsAPI(
                 try {
                     if (!bodyRaw.isNullOrBlank()) {
                         val bodyElement = Json.parseToJsonElement(bodyRaw)
-                        println(bodyElement)
+                        logResponseContent(TAG) { "onFailure: $bodyElement" }
                         exception = bodyElement.parseErrorDetail()
                         Log.i(TAG, "onFailure: $exception")
                     }
@@ -261,9 +262,9 @@ class ChatCompletionsAPI(
         val isOpenRouter = host == "openrouter.ai"
         val hasTools = hasTools(params)
         val includeHistoryReasoning = providerSetting.includeHistoryReasoning ||
-                (isDeepSeekDialect(host, params.model.modelId) && hasTools)
+            (isDeepSeekDialect(host, params.model.modelId) && hasTools)
         val forceReasoningBack = isDeepSeekDialect(host, params.model.modelId) && hasTools &&
-                isDeepSeekThinkingEnabled(params)
+            isDeepSeekThinkingEnabled(params)
         return buildJsonObject {
             put("model", params.model.modelId)
             put(
@@ -557,9 +558,12 @@ class ChatCompletionsAPI(
                         }
                     }
                     group.parts
-                        .filter { it is UIMessagePart.Text || it is UIMessagePart.Image || it is UIMessagePart.Video ||
-                            (includeServerTools && it is UIMessagePart.ServerTool &&
-                                it.metadataAs<ServerToolMetadata>()?.protocol == ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS) }
+                        .filter {
+                            it is UIMessagePart.Text || it is UIMessagePart.Image || it is UIMessagePart.Video ||
+                                (includeServerTools && it is UIMessagePart.ServerTool &&
+                                    it.metadataAs<ServerToolMetadata>()?.protocol ==
+                                    ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS)
+                        }
                         .forEach { contentBuffer.add(it) }
                 }
 
@@ -720,7 +724,9 @@ class ChatCompletionsAPI(
                 })
             }
             val serverTools = contentParts.filterIsInstance<UIMessagePart.ServerTool>()
-                .filter { it.metadataAs<ServerToolMetadata>()?.protocol == ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS }
+                .filter {
+                    it.metadataAs<ServerToolMetadata>()?.protocol == ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS
+                }
             if (serverTools.isNotEmpty()) {
                 putJsonArray("server_tool_calls") {
                     serverTools.groupBy { it.metadataAs<ServerToolMetadata>()?.callIndex ?: 0 }
@@ -735,11 +741,14 @@ class ChatCompletionsAPI(
                                             put("index", order)
                                             put("id", part.toolCallId)
                                             put("type", part.toolName)
-                                            put("status", when (part.status) {
-                                                me.rerere.ai.ui.ServerToolStatus.COMPLETED -> "completed"
-                                                me.rerere.ai.ui.ServerToolStatus.FAILED -> "failed"
-                                                else -> "in_progress"
-                                            })
+                                            put(
+                                                "status",
+                                                when (part.status) {
+                                                    me.rerere.ai.ui.ServerToolStatus.COMPLETED -> "completed"
+                                                    me.rerere.ai.ui.ServerToolStatus.FAILED -> "failed"
+                                                    else -> "in_progress"
+                                                }
+                                            )
                                             part.input?.let { put("action", it) }
                                         })
                                     }

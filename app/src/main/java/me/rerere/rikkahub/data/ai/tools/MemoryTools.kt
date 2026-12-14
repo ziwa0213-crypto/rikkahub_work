@@ -15,6 +15,7 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.model.ChronicleOutline
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
@@ -22,6 +23,7 @@ import java.time.Instant
 
 object MemoryToolNames {
     const val READ = "memory_read"
+    const val OUTLINE = "memory_outline"
     const val WRITE = "memory_write"
     const val STR_REPLACE = "memory_str_replace"
     const val APPEND = "memory_append"
@@ -45,10 +47,15 @@ private const val IF_VERSION_DESCRIPTION =
 fun buildMemoryTools(
     repository: MemoryRepository,
     assistantId: String,
+    chronicles: Boolean = true,
 ): List<Tool> = listOf(
     Tool(
         name = MemoryToolNames.READ,
-        description = "Read one or more memory files. Returns each file's content and version.",
+        description = if (chronicles) {
+            "Read memory files and versions. For /chronicle/ files, section (e.g. e01) is required: only that section is returned. Use memory_outline for their directory, never request a whole chronicle."
+        } else {
+            "Read one or more memory files. Returns each file's content and version."
+        },
         parameters = {
             InputSchema.Obj(
                 properties = buildJsonObject {
@@ -58,6 +65,12 @@ fun buildMemoryTools(
                         put("maxItems", MAX_READ_PATHS)
                         put("description", "Paths of the files to read, e.g. [\"/topics/food.md\"]")
                     })
+                    if (chronicles) {
+                        put(
+                            "section",
+                            stringSchema("Chronicle section id, e.g. e01. Required for chronicle files.")
+                        )
+                    }
                 },
                 required = listOf("path")
             )
@@ -72,13 +85,31 @@ fun buildMemoryTools(
             if (paths.isEmpty()) error("path is required")
 
             val files = paths.associateWith { repository.getFile(assistantId, it) }
+            val section = (args.jsonObject["section"] as? JsonPrimitive)?.contentOrNull
             toolOutput {
                 put("files", buildJsonArray {
                     files.values.filterNotNull().forEach { file ->
                         add(buildJsonObject {
                             put("path", file.path)
                             put("version", file.version)
-                            put("content", file.content)
+                            if (file.isChronicle) {
+                                if (section.isNullOrBlank()) {
+                                    put("error", "Chronicles require section. Use memory_outline first.")
+                                } else {
+                                    val content = runCatching {
+                                        ChronicleOutline.parseOutline(
+                                            file.content
+                                        ).sectionOf(section)
+                                    }.getOrNull()
+                                    if (content == null) {
+                                        put("error", "Section not found or invalid chronicle.")
+                                    } else {
+                                        put("content", content)
+                                    }
+                                }
+                            } else {
+                                put("content", file.content)
+                            }
                         })
                     }
                 })
@@ -88,6 +119,29 @@ fun buildMemoryTools(
                 }
             }
         }
+    ),
+    Tool(
+        name = MemoryToolNames.OUTLINE,
+        description = "Read a chronicle's complete outline, metadata and version, without its section bodies.",
+        parameters = {
+            InputSchema.Obj(properties = buildJsonObject {
+                put("path", stringSchema("Chronicle path, e.g. /chronicle/0001.md"))
+            }, required = listOf("path"))
+        },
+        execute = { args ->
+            val file = repository.getFile(assistantId, args.string("path"))
+            toolOutput {
+                if (file == null || !file.isChronicle) {
+                    put("error", "Chronicle not found.")
+                } else {
+                    put("path", file.path)
+                    put("version", file.version)
+                    put("summary", file.chronicleSummary)
+                    put("range", file.chronicleRange)
+                    put("outline", runCatching { ChronicleOutline.parseOutline(file.content).text }.getOrDefault(""))
+                }
+            }
+        },
     ),
     Tool(
         name = MemoryToolNames.WRITE,
@@ -140,7 +194,11 @@ fun buildMemoryTools(
     ),
     Tool(
         name = MemoryToolNames.APPEND,
-        description = "Append one line to the end of a memory file.",
+        description = if (chronicles) {
+            "Append text to a normal memory file. For a chronicle, content must be a complete valid fragment (frontmatter, outline, NEW sections only); its summary must describe the entire resulting volume. Existing bodies are preserved, section ids renumbered, and a new volume is opened automatically at 100KB."
+        } else {
+            "Append one line to the end of a memory file."
+        },
         parameters = {
             InputSchema.Obj(
                 properties = buildJsonObject {
@@ -203,7 +261,7 @@ fun buildMemoryTools(
             }
         }
     ),
-)
+).filter { chronicles || it.name != MemoryToolNames.OUTLINE }
 
 /** 这次工具调用成功改动的记忆文件路径；不是写工具、还没执行或写入被拒绝时返回 null */
 fun UIMessagePart.Tool.memoryWritePath(): String? {
@@ -260,8 +318,16 @@ private fun JsonObjectBuilder.putConflict(path: String, current: MemoryFile?) {
     put(
         "error",
         "Version conflict: $path already exists or has changed since you read it. " +
-            "Merge your change into current_content and retry with current_version."
+            if (current.isChronicle) {
+                "Use memory_outline/section reads, merge and retry with current_version."
+            } else {
+                "Merge your change into current_content and retry with current_version."
+            }
     )
     put("current_version", current.version)
-    put("current_content", current.content)
+    if (current.isChronicle) {
+        put("current_outline", runCatching { ChronicleOutline.parseOutline(current.content).text }.getOrDefault(""))
+    } else {
+        put("current_content", current.content)
+    }
 }

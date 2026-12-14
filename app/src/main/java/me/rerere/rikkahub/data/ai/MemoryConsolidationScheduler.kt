@@ -31,6 +31,9 @@ data class PendingMemoryConversation(
      * 是记下时的设置，改了开关要等下次查到这个对话才更新
      */
     val automatic: Boolean = true,
+    val throughTime: Long? = null,
+    /** Non-Pulse organizers retry a failed batch once. */
+    val retryOnFailure: Boolean = false,
 )
 
 /** 一次整理的结果 */
@@ -45,11 +48,13 @@ data class MemoryConsolidationRun(
     val titles: Map<String, String> = emptyMap(),
     /** 整理进度推进了的对话；为空说明这次没有推进任何对话 */
     val advancedConversations: Set<Uuid> = emptySet(),
+    val consolidatedThrough: Map<Uuid, Long> = emptyMap(),
     /** 这次整理花了多久，由调度器填 */
     val duration: Duration = Duration.ZERO,
     val error: String? = null,
     /** Budget skips are latched like failures, but automatic skips stay out of user-facing status. */
     internal val contextBudgetExceeded: Boolean = false,
+    val compressed: Boolean = false,
 ) {
     val hasChanges: Boolean get() = changedPaths.isNotEmpty() || deletedPaths.isNotEmpty()
 }
@@ -63,6 +68,8 @@ internal operator fun MemoryConsolidationRun.plus(next: MemoryConsolidationRun):
         deletedPaths = deleted,
         titles = (titles + next.titles) - deleted.toSet(),
         advancedConversations = advancedConversations + next.advancedConversations,
+        consolidatedThrough = consolidatedThrough + next.consolidatedThrough,
+        compressed = compressed || next.compressed,
         duration = duration + next.duration,
     )
 }
@@ -77,6 +84,7 @@ data class MemoryConsolidationStatus(
 interface MemoryConsolidationWorker {
     /** [conversation] 里还没整理的轮次；助手没开记忆或没有新的轮次时返回 null，没开自动整理也照样返回 */
     suspend fun pendingOf(conversation: Conversation): PendingMemoryConversation?
+    suspend fun pendingCompressed(conversationId: Uuid, throughTime: Long): PendingMemoryConversation? = null
 
     /** 可能有对话没整理完的记忆库。只按更新时间粗筛，不保证真有新的轮次 */
     suspend fun memoryIdsWithUpdates(): List<String>
@@ -99,6 +107,12 @@ interface MemoryConsolidationWorker {
         conversationIds: Set<Uuid>,
         fullReview: Boolean,
     ): MemoryConsolidationRun?
+    suspend fun consolidateThrough(
+        memoryId: String,
+        conversationIds: Set<Uuid>,
+        fullReview: Boolean,
+        throughTimes: Map<Uuid, Long>
+    ): MemoryConsolidationRun? = consolidate(memoryId, conversationIds, fullReview)
 }
 
 /** 整理期间让进程不被系统冻结或回收；拿不到时返回的句柄什么都不做，整理照常进行 */
@@ -127,6 +141,8 @@ class MemoryConsolidationScheduler(
     private val pending = mutableMapOf<String, Map<Uuid, PendingMemoryConversation>>()
     private val timers = mutableMapOf<String, Job>()
     private val runLocks = mutableMapOf<String, Mutex>()
+    private val deferredThrough = mutableMapOf<Uuid, Long>()
+    private val revisions = mutableMapOf<Uuid, Long>()
 
     // 上次整理失败、之后还没有新轮次的记忆库
     private val failed = mutableSetOf<String>()
@@ -144,10 +160,12 @@ class MemoryConsolidationScheduler(
         scope.launch {
             var handedOver = false
             try {
-                val item = worker.pendingOf(conversation) ?: return@launch
+                val through = synchronized(lock) { deferredThrough.remove(conversation.id) }
+                val current = worker.pendingOf(conversation) ?: return@launch
+                val item = through?.let { worker.pendingCompressed(conversation.id, it) } ?: current
                 markPending(item)
                 if (!item.automatic) return@launch
-                if (item.turns >= maxPendingTurns) {
+                if (item.throughTime != null || item.turns >= maxPendingTurns) {
                     runAutomatically(item.memoryId)
                 } else {
                     restartTimer(item.memoryId, hold)
@@ -156,6 +174,21 @@ class MemoryConsolidationScheduler(
             } finally {
                 if (!handedOver) hold?.close()
             }
+        }
+    }
+
+    /** A completed checkpoint never blocks the chat; mid-turn checkpoints wait for onTurnFinished. */
+    fun onCompressed(conversationId: Uuid, throughTime: Long, midTurn: Boolean = false) {
+        if (midTurn) {
+            synchronized(lock) {
+                deferredThrough[conversationId] = maxOf(deferredThrough[conversationId] ?: 0L, throughTime)
+            }
+            return
+        }
+        scope.launch {
+            val item = worker.pendingCompressed(conversationId, throughTime) ?: return@launch
+            markPending(item)
+            if (item.automatic) runAutomatically(item.memoryId)
         }
     }
 
@@ -242,7 +275,8 @@ class MemoryConsolidationScheduler(
                 val automaticLeft = mergePending(memoryId, worker.findPending(memoryId))
                 // 一批没推进任何对话（进度写不进数据库）就停下，否则同一批会一直被交给模型
                 val advanced = pass?.advancedConversations.orEmpty().isNotEmpty()
-                if (!manual || !advanced || pendingOf(memoryId, manual).isEmpty()) {
+                val compressedLeft = pendingOf(memoryId, manual).values.any { it.throughTime != null }
+                if ((!manual && !compressedLeft) || !advanced || pendingOf(memoryId, manual).isEmpty()) {
                     if (automaticLeft) restartTimer(memoryId)
                     break
                 }
@@ -265,8 +299,29 @@ class MemoryConsolidationScheduler(
         fullReview: Boolean,
     ): MemoryConsolidationRun? {
         val started = TimeSource.Monotonic.markNow()
+        val (snapshot, versions) = synchronized(lock) {
+            val items = pendingOf(memoryId, manual = true).filterKeys { it in ids }
+            items to items.keys.associateWith { revisions[it] ?: 0L }
+        }
+        val runIds = snapshot.keys
+        val throughTimes = snapshot.mapNotNull { (id, item) -> item.throughTime?.let { id to it } }.toMap()
         val result = try {
-            worker.consolidate(memoryId, ids, fullReview)
+            var pass: MemoryConsolidationRun? = null
+            val attempts = if (snapshot.values.any { it.retryOnFailure }) 2 else 1
+            for (attempt in 1..attempts) {
+                try {
+                    pass = worker.consolidateThrough(memoryId, runIds, fullReview, throughTimes)
+                    if (pass?.error != null && !pass.contextBudgetExceeded && attempt < attempts) continue
+                    break
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: BackgroundContextBudgetExceeded) {
+                    throw e
+                } catch (e: Exception) {
+                    if (attempt == attempts) throw e
+                }
+            }
+            pass
         } catch (e: CancellationException) {
             throw e
         } catch (e: BackgroundContextBudgetExceeded) {
@@ -284,20 +339,29 @@ class MemoryConsolidationScheduler(
                 fullReview = fullReview,
                 error = e.message ?: e.toString(),
             )
-        }?.copy(duration = started.elapsedNow())
+        }?.copy(duration = started.elapsedNow(), compressed = throughTimes.isNotEmpty())
         synchronized(lock) {
             if (result?.error != null) {
-                failed += memoryId
+                if (runIds.all { (revisions[it] ?: 0L) == versions[it] }) failed += memoryId
             } else {
                 failed -= memoryId
-                pending[memoryId] = pending[memoryId].orEmpty() - ids
+                val completed = runIds.filter { id ->
+                    val target = snapshot[id]?.throughTime
+                    (revisions[id] ?: 0L) == versions[id] &&
+                        (target == null || (result?.consolidatedThrough?.get(id) ?: Long.MIN_VALUE) >= target)
+                }.toSet()
+                pending[memoryId] = pending[memoryId].orEmpty() - completed
             }
         }
         return result
     }
 
     private fun pendingOf(memoryId: String, manual: Boolean): Map<Uuid, PendingMemoryConversation> =
-        synchronized(lock) { pending[memoryId].orEmpty().filterValues { manual || it.automatic } }
+        synchronized(lock) {
+            pending[memoryId].orEmpty().filter { (id, item) ->
+                id !in deferredThrough && (manual || item.automatic)
+            }
+        }
 
     // [hold] 交给定时器管：占到整理结束，定时器被取消或被新的顶掉时放开
     private fun restartTimer(memoryId: String, hold: AutoCloseable? = null) {
@@ -318,8 +382,11 @@ class MemoryConsolidationScheduler(
     }
 
     private fun markPending(item: PendingMemoryConversation) {
-        synchronized(lock) { failed -= item.memoryId }
-        mergePending(item.memoryId, listOf(item))
+        synchronized(lock) {
+            failed -= item.memoryId
+            revisions[item.conversationId] = (revisions[item.conversationId] ?: 0L) + 1L
+            mergePending(item.memoryId, listOf(item))
+        }
     }
 
     /**
@@ -329,7 +396,11 @@ class MemoryConsolidationScheduler(
      */
     private fun mergePending(memoryId: String, items: List<PendingMemoryConversation>): Boolean {
         val conversations = synchronized(lock) {
-            (pending[memoryId].orEmpty() + items.associateBy { it.conversationId })
+            val existing = pending[memoryId].orEmpty()
+            (existing + items.associate { item ->
+                val through = listOfNotNull(existing[item.conversationId]?.throughTime, item.throughTime).maxOrNull()
+                item.conversationId to item.copy(throughTime = through)
+            })
                 .also { pending[memoryId] = it }
         }
         updateStatus(memoryId) { it.copy(pendingTurns = conversations.values.sumOf { it.turns }) }

@@ -106,7 +106,8 @@ class MemoryConsolidationBudgetTest {
 
     @Test fun reducesRowsBeforeReducingTurnsAndDoesNotModifyStoredRows() {
         val rows = (1..200).map { RowMemory(it, "忆".repeat(250)) }
-        val result = plan(listOf(batch(dialogue(1))), rows = rows)
+        // Leave room for the expanded inventory/chronicle prompt while keeping 200 rows over budget.
+        val result = plan(listOf(batch(dialogue(1))), rows = rows, model = model.copy(contextLength = 40_000))
         assertTrue(result.budget.fits)
         assertEquals(100, result.limits.rowMemories)
         assertTrue(result.messages.single().toText().contains("100 more not shown"))

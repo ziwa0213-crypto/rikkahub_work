@@ -21,6 +21,9 @@ data class MemoryFile(
     val description: String get() = frontmatter["description"]?.trim().orEmpty()
 
     val aliases: List<String> get() = frontmatter.getList("aliases")
+    val isChronicle: Boolean get() = path.startsWith("/chronicle/")
+    val chronicleSummary: String get() = frontmatter["summary"]?.trim().orEmpty()
+    val chronicleRange: String get() = frontmatter["range"]?.trim().orEmpty()
 
     /** 去掉 frontmatter 后的正文 */
     val body: String get() = SkillFrontmatterParser.extractBody(content)
@@ -61,6 +64,9 @@ data class MemoryFile(
         const val PROFILE_PATH = "/profile.md"
         const val PREFERENCES_PATH = "/preferences.md"
         const val MAX_BYTES = 48 * 1024
+        const val CHRONICLE_MAX_BYTES = 100 * 1024
+        fun maxBytesFor(path: String): Int =
+            if (normalizePath(path)?.startsWith("/chronicle/") == true) CHRONICLE_MAX_BYTES else MAX_BYTES
         private const val MAX_PATH_LENGTH = 128
 
         /** 规范化模型或用户给出的路径，不合法时返回 null */

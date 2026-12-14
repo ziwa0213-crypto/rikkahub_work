@@ -23,6 +23,7 @@ class DeepSeekWebToolsTest {
                 "workspace_read_file",
                 "memory_read",
                 "memory_list",
+                "memory_outline",
                 "ask_user",
                 "text_to_speech",
                 "clipboard_tool",
@@ -62,6 +63,11 @@ class DeepSeekWebToolsTest {
         assertTrue(
             DeepSeekWebToolProtocol.parse(
                 """{"tool":"memory_list","arguments":{}}"""
+            ).result is DeepSeekWebToolProtocol.Result.Allowed
+        )
+        assertTrue(
+            DeepSeekWebToolProtocol.parse(
+                """{"tool":"memory_outline","arguments":{"path":"/chronicle/0001.md"}}"""
             ).result is DeepSeekWebToolProtocol.Result.Allowed
         )
         assertTrue(

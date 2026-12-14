@@ -15,13 +15,17 @@ class SearchToolsTest {
             val tools = createSearchTools(Settings(searchServices = listOf(options), searchServiceSelected = 0))
             assertEquals(setOf("search_web", "scrape_web"), tools.map { it.name }.toSet())
         }
-        val bing = createSearchTools(Settings(searchServices = listOf(SearchServiceOptions.BingLocalOptions()), searchServiceSelected = 0))
+        val bing =
+            createSearchTools(
+                Settings(searchServices = listOf(SearchServiceOptions.BingLocalOptions()), searchServiceSelected = 0)
+            )
         assertEquals(listOf("search_web"), bing.map { it.name })
     }
 
     @Test
     fun `all provider constructors remain usable by the add provider dialog`() {
-        assertEquals(22, SearchServiceOptions.TYPES.size)
+        assertEquals(23, SearchServiceOptions.TYPES.size)
+        assertTrue(SearchServiceOptions.KimiOptions::class in SearchServiceOptions.TYPES)
         SearchServiceOptions.TYPES.keys.forEach { type ->
             assertTrue(type.primaryConstructor!!.parameters.all { it.isOptional })
             val options = type.primaryConstructor!!.callBy(emptyMap())

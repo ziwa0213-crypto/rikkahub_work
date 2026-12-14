@@ -9,8 +9,11 @@ import me.rerere.rikkahub.data.db.dao.MemoryEntityDAO
 import me.rerere.rikkahub.data.db.entity.MemoryEntity
 import me.rerere.rikkahub.data.db.entity.MemoryFileEntity
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.ChronicleOutline
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.model.RowMemory
+import me.rerere.rikkahub.data.model.appendChronicleFragment
+import me.rerere.rikkahub.data.model.startChronicleVolume
 import kotlin.uuid.Uuid
 
 sealed interface MemoryWriteResult {
@@ -183,9 +186,52 @@ class MemoryRepository(
         path: String,
         line: String,
         ifVersion: String?,
-    ): MemoryWriteResult = update(assistantId, path, ifVersion) { current ->
-        val separator = if (current.isEmpty() || current.endsWith("\n")) "" else "\n"
-        Edit.Content(current + separator + line.trimEnd('\n', '\r') + "\n")
+    ): MemoryWriteResult {
+        if (MemoryFile.normalizePath(path)?.startsWith("/chronicle/") == true) {
+            return appendChronicle(assistantId, path, line, ifVersion)
+        }
+        return update(assistantId, path, ifVersion) { current ->
+            val separator = if (current.isEmpty() || current.endsWith("\n")) "" else "\n"
+            Edit.Content(current + separator + line.trimEnd('\n', '\r') + "\n")
+        }
+    }
+
+    /** Append complete content-based sections and their outline atomically; overflow opens a new volume. */
+    private suspend fun appendChronicle(
+        assistantId: String,
+        path: String,
+        fragment: String,
+        ifVersion: String?,
+    ): MemoryWriteResult = writeLock.withLock {
+        val normalized = MemoryFile.normalizePath(path) ?: return invalidPath(path)
+        val current = memoryDAO.getFile(assistantId, normalized)?.toMemoryFile()
+            ?: return MemoryWriteResult.Conflict(null)
+        if (current.version != ifVersion) return MemoryWriteResult.Conflict(current)
+        ChronicleOutline.validationError(fragment)?.let { return MemoryWriteResult.Rejected(it) }
+        val merged = try {
+            appendChronicleFragment(current.content, fragment)
+        } catch (e: IllegalArgumentException) {
+            return MemoryWriteResult.Rejected(e.message ?: "Invalid chronicle.")
+        }
+        var destination = normalized
+        val content = if (merged.toByteArray().size <= MemoryFile.CHRONICLE_MAX_BYTES) {
+            ChronicleOutline.validationError(merged)?.let { return MemoryWriteResult.Rejected(it) }
+            merged
+        } else {
+            val highest = memoryDAO.getFilesOfAssistant(assistantId).mapNotNull {
+                Regex("^/chronicle/([0-9]{4})\\.md$").matchEntire(it.path)?.groupValues?.get(1)?.toIntOrNull()
+            }.maxOrNull() ?: 0
+            if (highest >= 9999) return MemoryWriteResult.Rejected("Chronicle volume numbers exhausted.")
+            destination = "/chronicle/${(highest + 1).toString().padStart(4, '0')}.md"
+            startChronicleVolume(fragment, highest + 1).also { next ->
+                if (next.toByteArray().size > MemoryFile.CHRONICLE_MAX_BYTES) {
+                    return MemoryWriteResult.Rejected("New sections exceed 100KB; split at a topic or scene boundary.")
+                }
+            }
+        }
+        val entity = MemoryFileEntity(assistantId, destination, content, System.currentTimeMillis())
+        memoryDAO.upsertFile(entity)
+        MemoryWriteResult.Success(entity.toMemoryFile())
     }
 
     internal suspend fun appendTransferredFile(
@@ -232,7 +278,7 @@ class MemoryRepository(
         path: String,
         ifVersion: String?,
         allowCreate: Boolean = false,
-        maxBytes: Int? = MemoryFile.MAX_BYTES,
+        maxBytes: Int? = -1,
         edit: (current: String) -> Edit,
     ): MemoryWriteResult = writeLock.withLock {
         val normalized = MemoryFile.normalizePath(path) ?: return invalidPath(path)
@@ -248,13 +294,21 @@ class MemoryRepository(
             is Edit.Reject -> return MemoryWriteResult.Rejected(result.reason)
             is Edit.Content -> result.content
         }
+        val limit = maxBytes?.let { if (it < 0) MemoryFile.maxBytesFor(normalized) else it }
+        if (limit != null && normalized.startsWith("/chronicle/")) {
+            ChronicleOutline.validationError(content)?.let { return MemoryWriteResult.Rejected(it) }
+        }
         // 只拦会让文件变大的超限写入：迁移来的旧记忆可能本来就超限，得允许一点点删小
         val size = content.toByteArray().size
         val currentSize = current?.content?.toByteArray()?.size ?: 0
-        if (maxBytes != null && size > maxBytes && size > currentSize) {
+        if (limit != null && size > limit && size > currentSize) {
             return MemoryWriteResult.Rejected(
-                "$normalized would exceed the ${maxBytes / 1024}KB limit. " +
-                    "Merge duplicates and drop outdated details instead of adding more."
+                "$normalized would exceed the ${limit / 1024}KB limit. " +
+                    if (normalized.startsWith("/chronicle/")) {
+                        "Start a new numbered volume; never drop recorded details."
+                    } else {
+                        "Merge duplicates and drop outdated details instead of adding more."
+                    }
             )
         }
         val entity = MemoryFileEntity(

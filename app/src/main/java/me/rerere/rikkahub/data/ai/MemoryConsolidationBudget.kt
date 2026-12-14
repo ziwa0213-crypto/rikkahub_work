@@ -7,6 +7,8 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.ai.prompts.MemoryConsolidationConversation
 import me.rerere.rikkahub.data.ai.prompts.buildCharacterMemoryConsolidationPrompt
+import me.rerere.rikkahub.data.ai.prompts.buildGroupMemoryConsolidationPrompt
+import me.rerere.rikkahub.data.ai.prompts.buildLegacyMemoryConsolidationPrompt
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryConsolidationInput
 import me.rerere.rikkahub.data.ai.prompts.buildMemoryConsolidationPrompt
 import me.rerere.rikkahub.data.ai.tools.dialogueMessages
@@ -28,31 +30,74 @@ internal data class MemoryConsolidationBatch(
 ) {
     fun input(limits: MemoryConsolidationLimits, characterMode: Boolean = false): MemoryConsolidationConversation {
         val firstPosition = pending.turns.first().position
+        val detailed = characterMode && pending.originalRange
+        val recent = if (pending.originalRange) {
+            conversation.dialogueMessages().withIndex()
+                .filterNot { it.value.isContextCheckpoint || it.value.isSynthetic }
+        } else {
+            memoryMessagesSinceCheckpoint(conversation.dialogueMessages())
+        }
         return MemoryConsolidationConversation(
             id = conversation.id.toString(),
             title = conversation.title,
-            recentContext = memoryMessagesSinceCheckpoint(conversation.dialogueMessages())
+            recentContext = recent
                 .filter { it.index < firstPosition }.takeLast(limits.recentMessages)
-                .toMemoryTranscript(500, 500, tokenBounded = true),
+                .toMemoryTranscript(if (detailed) 1500 else 500, if (detailed) 1500 else 500, tokenBounded = true),
             newTurns = pending.turns.flatMap { it.messages }
-                .toMemoryTranscript(limits.userLength, limits.assistantLength, tokenBounded = true),
-            summary = if (characterMode) ContextBudget.truncateText(summary, 1_500, 1_500) else "",
+                .toMemoryTranscript(
+                    limits.userLength,
+                    limits.assistantLength,
+                    tokenBounded = true,
+                    complete = detailed
+                ),
+            summary = if (characterMode) {
+                ContextBudget.truncateText(
+                    summary,
+                    if (detailed) 4000 else 1500,
+                    if (detailed) 4000 else 1500
+                )
+            } else {
+                ""
+            },
         )
     }
 
     fun takeTurns(limit: Int, timeZone: TimeZone = TimeZone.currentSystemDefault()): MemoryConsolidationBatch {
         if (pending.turns.size <= limit) return this
         fun MemoryTurn.time() = anchorMessage.createdAt.toInstant(timeZone).toEpochMilliseconds()
+        fun MemoryTurn.start() = if (pending.originalRange) {
+            messages.minOf {
+                it.value.createdAt.toInstant(
+                    timeZone
+                ).toEpochMilliseconds()
+            }
+        } else {
+            time()
+        }
+        fun MemoryTurn.end() = if (pending.originalRange) {
+            messages.maxOf {
+                it.value.createdAt.toInstant(
+                    timeZone
+                ).toEpochMilliseconds()
+            }
+        } else {
+            time()
+        }
         // The persisted progress is a timestamp, not a position. Never split equal-time turns or
         // jump over a later turn with an earlier timestamp: that would silently mark omitted work done.
         val count = (1..limit).lastOrNull { size ->
-            pending.turns.take(size).maxOf { it.time() } < pending.turns.drop(size).minOf { it.time() }
+            pending.turns.take(size).maxOf { it.end() } < pending.turns.drop(size).minOf { it.start() }
         } ?: return this
-        val through = pending.turns.drop(count).minOf { it.time() } - 1
+        val through = if (pending.originalRange) {
+            pending.turns.take(count).maxOf { it.end() }
+        } else {
+            pending.turns.drop(count).minOf { it.time() } - 1
+        }
         return copy(pending = PendingMemoryTurns(
             turns = pending.turns.take(count),
             totalTurns = pending.totalTurns,
             consolidatedThrough = minOf(pending.consolidatedThrough ?: through, through),
+            originalRange = pending.originalRange,
         ))
     }
 }
@@ -70,8 +115,14 @@ internal fun memoryConsolidationMessages(
     tools: List<Tool>,
     fullReview: Boolean,
     characterMode: Boolean = false,
+    groupMode: Boolean = false,
+    legacyPrompt: Boolean = false,
 ): List<UIMessage> {
-    val prompt = if (characterMode) {
+    val prompt = if (legacyPrompt) {
+        buildLegacyMemoryConsolidationPrompt(fullReview)
+    } else if (groupMode) {
+        buildGroupMemoryConsolidationPrompt(fullReview)
+    } else if (characterMode) {
         buildCharacterMemoryConsolidationPrompt(fullReview)
     } else {
         buildMemoryConsolidationPrompt(fullReview)
@@ -90,20 +141,30 @@ internal fun planMemoryConsolidation(
     batches: List<MemoryConsolidationBatch>,
     fullReview: Boolean,
     characterMode: Boolean = false,
+    groupMode: Boolean = false,
+    legacyPrompt: Boolean = false,
 ): MemoryConsolidationPlan {
     var selected = batches.take(8)
-    var limits = MemoryConsolidationLimits()
+    val detailed = (characterMode || groupMode) && batches.any { it.pending.originalRange }
+    var limits = if (detailed) {
+        MemoryConsolidationLimits(
+            userLength = 8000,
+            assistantLength = 8000
+        )
+    } else {
+        MemoryConsolidationLimits()
+    }
     fun measure(): MemoryConsolidationPlan {
         val messages = listOf(UIMessage.user(buildMemoryConsolidationInput(
             files = files,
             rowMemories = rowMemories,
-            conversations = selected.map { it.input(limits, characterMode) },
+            conversations = selected.map { it.input(limits, characterMode || groupMode) },
             rowMemoryLimit = limits.rowMemories,
-            characterMode = characterMode,
+            characterMode = characterMode || groupMode,
         )))
         return MemoryConsolidationPlan(selected, messages, ContextBudget.measure(
             model,
-            memoryConsolidationMessages(messages, model, tools, fullReview, characterMode),
+            memoryConsolidationMessages(messages, model, tools, fullReview, characterMode, groupMode, legacyPrompt),
             tools,
         ), limits)
     }
@@ -118,7 +179,7 @@ internal fun planMemoryConsolidation(
         plan = measure()
         if (plan.budget.fits) return plan
     }
-    limits = limits.copy(userLength = 2_000, assistantLength = 750)
+    if (!detailed) limits = limits.copy(userLength = 2_000, assistantLength = 750)
     plan = measure()
     if (plan.budget.fits) return plan
     for (rows in listOf(100, 50)) {
@@ -126,7 +187,7 @@ internal fun planMemoryConsolidation(
         plan = measure()
         if (plan.budget.fits) return plan
     }
-    for (turns in listOf(6, 3)) {
+    for (turns in if (detailed) listOf(6, 3, 1) else listOf(6, 3)) {
         selected = selected.map { it.takeTurns(turns) }
         plan = measure()
         if (plan.budget.fits) return plan

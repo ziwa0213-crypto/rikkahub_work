@@ -6,9 +6,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.data.ai.mcp.McpManager
 
 class SettingVM(
     private val settingsStore: SettingsStore,
@@ -32,5 +32,9 @@ class SettingVM(
         viewModelScope.launch {
             settingsStore.update(fn)
         }
+    }
+
+    suspend fun updateSettingsAndAwait(fn: (Settings) -> Settings) {
+        settingsStore.update(fn)
     }
 }
