@@ -1,6 +1,6 @@
 # 开发进度 / Development Status
 
-> 最后更新：**2026-12-03**
+> 最后更新：**2026-12-15**
 > 最新版本与下载见 [Releases](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest)。
 > 本文件不写当前版本号；最近一轮的内容见下文。
 > 功能说明见 [README.md](./README.md)，版本变更见 GitHub Releases。本文件不把编译与 JVM 测试当成真机通过。
@@ -9,9 +9,9 @@
 
 ## 0. 一句话状态
 
-**最近一轮已完成**：角色板块转正，接入酒馆角色卡、世界书、正则与宏；2.5 期自我强化（`character_style_note`、提炼候选、回滚）；第三期实时感知（陪伴感知与主动发起）。
+**最近一轮已完成**：合并上游 3.4.0；IM 模式（覆盖四种模式）；工作区命令锁；做梦升级（压缩后整理、卷宗/大纲、实体盘点、群聊做梦）；角色语音通话（第四期，实验性）。
 
-- 数据库：**34**（只升不降）
+- 数据库：**35**（只升不降）
 - 包名：`me.rerere.rikkahub.plus`
 - 发版方式：小步发版，功能完成一批就发一版
 
@@ -163,32 +163,65 @@ DeepSeek 的 Chat Completions 支持在请求里声明服务端工具：
 
 ---
 
-## 3. 验证状态
+## 3. 3.4.0 这一轮（219 / 220）
 
-| 项 | 状态 |
-|---|---|
-| 编译 / JVM 单测 | 最近一次：1182 项，1181 通过、1 跳过、0 失败（Codex 本机执行） |
-| APK 构建 | 已发布 |
-| 三语 key 一致性 | 通过，English / 简中 / 繁中各 **2,896** 条 |
-| 数据库 | **34**（只升不降） |
-| 完整 Lint | 既有问题未清理，不计入通过项 |
-| 真机 / 真实接口 | 已装机使用；角色实时感知的触发、权限与后台行为待真机确认 |
+### 3.1 合并上游 3.4.0 ｜ 已完成（219）
+
+- 上游新增：IM 首页 / 个人页、会话预览（`preview` 列）、Kimi 搜索、思考过程文本样式（卡片 / 文本）、对话地图手势开关、用量弹层、长代码编辑、异常 Unicode 修复、媒体供应商更新
+- 分发渠道拆成 `github` / `play` 两个 flavor，本 fork 只构建 `github`（`assembleGithubRelease`）
+- 保留本 fork 全部既有能力：F004 审批、F007 推理回传、F009 网页版、F012 群组、F013 浏览器、F015 脉搏、F017 工作区、F019 闹钟、角色 / 感知 / Shizuku
+- 数据库 34 → **35**（仅新增会话 `preview` 列，保留本地全部表和字段）
+
+### 3.2 工作区命令锁 ｜ 已完成（219）
+
+- 新增按工作区的读写门（`WorkspaceActivityGate`）：读写 / 命令用共享许可，同一工作区可并行；删除工作区、安装 rootfs 用独占许可，最多等 30 秒，超时提示先停止命令
+- Shizuku 走同一共享许可；`lifecycleMutex` 只留给短元数据操作
+- 13 项 gate 回归 + 6 项并发回归
+
+### 3.3 IM 模式修正 + 做梦 / 卷宗 ｜ 已完成（219）
+
+- IM 开关：打开立即生效；切换模式只退出 IM 导航，不再关闭开关；切回工作回到 IM 首页
+- 做梦：工作 / 角色 / 群组在上下文压缩完成后异步整理「上次进度 → 本次压缩点」的原文（不含摘要）；8 轮一批；失败最多重试一次，失败不推进水位
+- 卷宗：`/chronicle/NNNN.md`，100 KiB/卷，大纲 ≤150 条 / ≤6000 字 / 标题 ≤24 字，按内容分节，满卷续卷；`memory_read(section)` 按节读、`memory_outline` 读大纲；卷目录 + 最新卷大纲常驻注入
+- 做梦先盘点人物、地点、组织、事件、约定再逐项落盘；新人物建文件、已有文件更新；群聊按会话隔离自动做梦
+
+### 3.4 220：修复与 IM 全模式 + 角色语音通话（第四期）｜ 已完成
+
+- 超长原文（>8000 码点）不再整批失败：截断 + `offset` + `char_offset` 续读，受本轮预算约束
+- 候选扫描：最久未整理优先排序 + 每页 100 条 + 游标回绕；水位只按实际处理原文推进
+- 整理提示词：实体 → 文件映射、原话/日期/链接/伏笔、逐项落盘自检；整理结果展示修改/删除路径
+- **IM 全模式**：工作 / 角色 / 群组 / 脉搏四种模式都有 IM 首页（按模式过滤会话、角色/群组第二页为轻量列表、新建按模式）；冷启动按保存的当前模式进入
+- **角色语音通话（实验性）**：`experimentalVoiceCall` 默认关闭；入口在输入框加号菜单「选择工作区」与「选择工作目录」之间；按住说话 / 松开发送 / 播放中按住打断；静音真停采集；TTS 振幅驱动头像；开场白只播不入库；角色独立音色 / 语速 / 开场白；内置 53 个音色 + 火山（AK/SK）与 ElevenLabs 在线刷新；审批暂停收音，`ask_user` 语音回答
+- 测试 1911 项（App 1412 + AI 444 + Speech 55）；三语各 3045 键
 
 ---
 
-## 4. 下一步
+## 4. 验证状态
 
-1. **F024 第三期 · 实时感知**：陪伴感知与主动发起（`docs/49`）—— 待真机验收
-2. **F024 第四期 · 打电话**：实时语音通话（`docs/47`）
-3. **F024 第五期 · 运行时与命理**
-4. **下一版的做梦修正**：记忆整理模型有值即直接使用（不要求勾选「工具」）；服务端报超长时自动减半重试；记忆库超出预算时改为清单 + `memory_read` 按需读取
+| 项 | 状态 |
+|---|---|
+| 编译 / JVM 单测 | 最近一次：1911 项（App 1412 + AI 444 + Speech 55），1910 通过、1 跳过、0 失败（Codex 本机执行） |
+| APK 构建 | 已发布 |
+| 三语 key 一致性 | 通过，English / 简中 / 繁中各 **3,045** 条 |
+| 数据库 | **35**（只升不降） |
+| 完整 Lint | 既有问题未清理，不计入通过项 |
+| 真机 / 真实接口 | 已装机使用；角色实时感知、语音通话（录音/回声/音色刷新）、IM 冷启动与双主题布局待真机确认 |
+
+---
+
+## 5. 下一步
+
+1. **F024 第四期 · 打电话**：实时语音通话已发布（实验性）—— 待真机验收（录音 / 外放回声 / 真实音色刷新）
+2. **F024 第五期 · 运行时与命理**：三套酒馆运行时、命理与语音（待做）
+3. **IM 模式**：冷启动、四模式往返与双主题布局待真机验收
+4. **做梦**：真实模型下的分节质量、人物归并、卷宗检索效果待真机验收
 
 ---
 
 ## English Summary
 
 **See [Releases](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest) for the latest build.**
-The database is **34** and cannot be rolled back. This fork changed its signing key at one point, so upgrading from an earlier build requires a backup, an uninstall, a fresh install and a restore.
+The database is **35** and cannot be rolled back. This fork changed its signing key at one point, so upgrading from an earlier build requires a backup, an uninstall, a fresh install and a restore.
 
 **What this round delivered**
 
@@ -199,4 +232,6 @@ The database is **34** and cannot be rolled back. This fork changed its signing 
 - **Character memory and signing (`3.3.1-work.3`)** — itemized and file memory with a dream tab; ICU regex fix for outlet braces; first launch converts legacy characters into same-ID work assistants; the release signing key was replaced.
 - **Self-reinforcement** — a `character_style_note` tool, distilling style rules from a conversation with accept / edit / reject, and rollback to the previous snapshot; plus fixes for the default character start, tab state, file-based character memory and the dream context budget.
 
-**Next:** phase 3 real-time awareness is in device verification; then phase 4 phone calls, phase 5 runtime and divination. A later dream fix will use a configured memory model without requiring the tool ability, retry with halved batches when the endpoint reports an overflow, and fall back to a file listing plus `memory_read` when the memory store exceeds the budget.
+**This round (3.4.0)** — upstream 3.4.0 merged (IM home / profile, conversation preview, Kimi search, chain-of-thought styles, conversation-map gesture, usage sheet, long-code editor, surrogate fix); per-workspace command lock (shared reads/commands, exclusive delete / rootfs install with a 30 s wait); IM mode covering all four modes; dreaming upgrade (consolidation after context compression, chronicle files with outlines, entity inventory, group-chat dreaming); and experimental character voice calls (hold to talk, interrupt by holding during playback, real mute, role voice/speed/greeting, 53 built-in voices plus online refresh for Volcengine and ElevenLabs).
+
+**Next:** phase 4 phone calls are released (experimental) and awaiting device verification; phase 5 runtime and divination to do.
