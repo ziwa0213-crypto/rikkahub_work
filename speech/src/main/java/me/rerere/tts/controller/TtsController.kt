@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,7 @@ class TtsController(
     private val chunker = TextChunker(maxChunkLength = 160)
     private val synthesizer = TtsSynthesizer(ttsManager)
     private val audio = AudioPlayer(context)
+    val amplitude: StateFlow<Float> = audio.amplitude
 
     // Provider & 作业
     private var currentProvider: TTSProviderSetting? = null
@@ -208,6 +210,13 @@ class TtsController(
         _currentChunk.update { 0 }
         _totalChunks.update { 0 }
         _playbackState.update { PlaybackState(status = PlaybackStatus.Idle) }
+    }
+
+    /** Call mode waits for the old worker's finally block before starting replacement speech. */
+    suspend fun stopAndJoin() {
+        val previous = workerJob
+        stop()
+        previous?.cancelAndJoin()
     }
 
     /** 释放资源 */

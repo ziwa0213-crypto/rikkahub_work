@@ -14,9 +14,14 @@ internal fun MemoryConsolidationRun.resultText(): String = when {
     !hasChanges -> stringResource(R.string.assistant_page_memory_dream_no_changes)
     else -> stringResource(
         R.string.assistant_page_memory_dream_updated,
-        (changedPaths.map { titles[it] ?: memoryFileTitle(it) } +
-            deletedPaths.map { stringResource(R.string.assistant_page_memory_dream_removed, memoryFileTitle(it)) })
-            .joinToString(", "),
+        (changedPaths.map { "${titles[it] ?: memoryFileTitle(it)} ($it)" } +
+            deletedPaths.map {
+                stringResource(
+                    R.string.assistant_page_memory_dream_removed,
+                    "${memoryFileTitle(it)} ($it)"
+                )
+            })
+            .joinToString("\n"),
     )
 }
 

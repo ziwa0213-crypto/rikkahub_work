@@ -112,6 +112,7 @@ class SettingsStore internal constructor(
         val EXPERIMENTAL_CHARACTER_MODE = booleanPreferencesKey("experimental_character_mode")
         val EXPERIMENTAL_DEEPSEEK_WEB = booleanPreferencesKey("experimental_deepseek_web")
         val EXPERIMENTAL_PRESENCE_NEXT_CHECK = booleanPreferencesKey("experimental_presence_next_check")
+        val EXPERIMENTAL_VOICE_CALL = booleanPreferencesKey("experimental_voice_call")
         val PRESENCE_TOOLS_MIGRATED = booleanPreferencesKey("presence_tools_migrated")
 
         // 模型选择

@@ -21,6 +21,7 @@ fun TTSAutoPlay(vm: ChatVM, setting: Settings, conversation: Conversation) {
         vm.generationDoneFlow.collect { conversationId ->
             if (conversationId == currentConversation.id &&
                 !vm.voiceSession.state.value.isActive &&
+                !vm.voiceCall.state.value.active &&
                 updatedSetting.displaySetting.autoPlayTTSAfterGeneration
             ) {
                 val lastMessage = currentConversation.currentMessages.lastOrNull()

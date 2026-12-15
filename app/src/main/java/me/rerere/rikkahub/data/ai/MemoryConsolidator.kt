@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.single
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
@@ -55,7 +56,8 @@ private const val MAX_STEPS = 32
 private const val MAX_CONVERSATIONS_PER_RUN = 8
 
 // 找待整理的对话时最多读这么多个候选：每个都要把消息读出来，刚开启记忆时候选可能有几百个
-private const val MAX_SCANNED_CONVERSATIONS = 50
+private const val MAX_SCANNED_CONVERSATIONS = 100
+private const val PULSE_MAX_SCANNED_CONVERSATIONS = 50
 private const val MAX_TURNS_PER_CONVERSATION = 12
 
 // 更早的对话不再补整理：刚开启记忆或导入了一批旧对话时，不该把整段历史都交给模型
@@ -76,6 +78,7 @@ class MemoryConsolidator(
     private val consolidationDao: MemoryConsolidationDAO,
     private val settingsStore: SettingsStore,
 ) : MemoryConsolidationWorker {
+    private val scanPages = MemoryScanPages()
 
     override suspend fun pendingOf(conversation: Conversation): PendingMemoryConversation? =
         withContext(Dispatchers.IO) {
@@ -132,20 +135,27 @@ class MemoryConsolidator(
                 .filter { it.memoryId == memoryId }
             // 开着和关了自动整理的助手分开找：混在一起截断的话，关了的助手的对话一直不整理、一直排在前面，
             // 会把要自动整理的对话挤掉
-            assistants.partition { it.autoConsolidateMemory }.toList()
-                .filter { it.isNotEmpty() }
-                .flatMap { group -> findPendingOf(group.map { it.id.toString() }) }
+            val groups = assistants.partition { it.autoConsolidateMemory }.toList().filter { it.isNotEmpty() }
+            groups.flatMap { group ->
+                findPendingOf(group.map { it.id.toString() }, MAX_SCANNED_CONVERSATIONS / groups.size)
+            }
         }
 
-    private suspend fun findPendingOf(assistantIds: List<String>): List<PendingMemoryConversation> {
-        val candidates = consolidationDao.getUpdatedConversationIds(
-            assistantIds = assistantIds,
-            since = if (assistantIds == listOf(PULSE_ASSISTANT_ID.toString())) System.currentTimeMillis() - PENDING_WINDOW_MS else 0,
-            limit = if (assistantIds == listOf(PULSE_ASSISTANT_ID.toString())) MAX_SCANNED_CONVERSATIONS else Int.MAX_VALUE,
-        )
-        return collectPending(candidates, limit = MAX_CONVERSATIONS_PER_RUN) { id ->
+    private suspend fun findPendingOf(assistantIds: List<String>, pageSize: Int): List<PendingMemoryConversation> {
+        val started = System.nanoTime()
+        val candidates = if (assistantIds == listOf(PULSE_ASSISTANT_ID.toString())) {
+            consolidationDao.getRecentUpdatedConversationIds(assistantIds,
+                System.currentTimeMillis() - PENDING_WINDOW_MS, PULSE_MAX_SCANNED_CONVERSATIONS)
+        } else {
+            scanPages.next(assistantIds.sorted().joinToString(","), pageSize) { offset ->
+                consolidationDao.getUpdatedConversationIds(assistantIds, 0, pageSize, offset)
+            }
+        }
+        val result = collectPending(candidates, limit = MAX_CONVERSATIONS_PER_RUN) { id ->
             conversationRepo.getConversationById(Uuid.parse(id))?.let { pendingOf(it) }
         }
+        Logging.log(TAG, "scan candidates=${candidates.size} pending=${result.size} elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
+        return result
     }
 
     override suspend fun markConsolidated(conversation: Conversation) {
@@ -215,7 +225,7 @@ class MemoryConsolidator(
             .mapNotNull { conversation ->
                 val pending = loadPendingTurns(conversation, characterMode, throughTimes[conversation.id])
                 check(pending.totalTurns == 0 || pending.turns.isNotEmpty()) {
-                    "More than 12 inseparable equal-time turns; progress retained for a later/manual review."
+                    "Too many inseparable equal-time turns; progress retained for a later/manual review."
                 }
                 if (pending.turns.isEmpty()) {
                     null
@@ -261,9 +271,13 @@ class MemoryConsolidator(
             throw DeepSeekWebCapabilityRefusalException(blockedToolName = "memory_write")
         }
         // 自动整理只增改；删文件只在用户手动要求清理整个记忆库时才允许
+        var readTokenBudget = Int.MAX_VALUE
+        var readBudgetFailure: BackgroundContextBudgetExceeded? = null
         val tools = buildMemoryTools(memoryRepository, memoryId, chronicles = !legacy)
             .filter { (fullReview || it.name != MemoryToolNames.DELETE) && (!legacy || it.name != MemoryToolNames.OUTLINE) } +
-            createMemoryConversationTools(conversationRepo, assistantIds, if (groupMode) groupConversationIds else null)
+            createMemoryConversationTools(conversationRepo, assistantIds, if (groupMode) groupConversationIds else null,
+                segmentedRead = !legacy, readTokenBudget = { readTokenBudget },
+                onReadBudgetExceeded = { readBudgetFailure = it })
         val plan = planMemoryConsolidation(model, tools, files, rowMemories, batches, fullReview, characterMode, groupMode, legacy)
         Logging.log(TAG, "consolidate $memoryId: ${plan.budget}; batches=${plan.batches.size}; limits=${plan.limits}")
         if (!plan.budget.fits) {
@@ -296,7 +310,19 @@ class MemoryConsolidator(
                 retry = settings.retryPolicy(),
             ),
             hooks = hooks,
-        ).filterIsInstance<AgentEvent.Finished>().single()
+        ).onEach { event ->
+            // AgentLoop converts tool exceptions into tool outputs. Re-throw budget refusal
+            // outside the tool boundary so it cannot be mistaken for a completed empty read.
+            readBudgetFailure?.let { throw it }
+            if (!legacy && event is AgentEvent.MessageUpdated) {
+                // Includes every prior tool output, even multiple reads within the same model step.
+                val budget = ContextBudget.measure(model,
+                    memoryConsolidationMessages(plan.messages + event.message, model, tools, fullReview,
+                        characterMode, groupMode, legacy), tools)
+                if (!budget.fits) throw BackgroundContextBudgetExceeded(budget)
+                readTokenBudget = (budget.limit - budget.reserve - budget.inputTokens - 128).coerceAtLeast(0)
+            }
+        }.filterIsInstance<AgentEvent.Finished>().single()
         if (finished.reason == AgentFinishReason.StepLimitReached) {
             Logging.log(TAG, "consolidate $memoryId: stopped after $MAX_STEPS steps")
             check(legacy) { "Memory organization did not finish; progress retained." }
@@ -549,15 +575,16 @@ internal fun List<IndexedValue<UIMessage>>.toMemoryTranscript(
     assistantLength: Int,
     tokenBounded: Boolean = false,
     complete: Boolean = false,
+    conversationId: String = "",
 ): String =
     flatMap { (position, message) ->
         val maxLength = if (message.role == MessageRole.USER) userLength else assistantLength
-        val text = message.toText().trim().let {
+        val text = message.toText().let { if (complete) it else it.trim() }.let {
             if (complete) {
-                require(it.codePointCount(0, it.length) <= maxLength) {
-                    "Original message #$position exceeds $maxLength characters; memory progress is unchanged."
+                if (it.codePointCount(0, it.length) <= maxLength) it else {
+                    it.substring(0, it.offsetByCodePoints(0, maxLength)) +
+                        "\n[truncated at $maxLength characters; continue with conversation_read conversation_id=$conversationId offset=$position char_offset=$maxLength]"
                 }
-                it
             } else if (tokenBounded) {
                 ContextBudget.truncateText(it, maxLength, maxLength)
             } else if (it.length > maxLength) {

@@ -45,6 +45,7 @@ import me.rerere.rikkahub.data.datastore.ChatScrollMode
 import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.ui.components.ai.LiquidGlassCircuitBreaker
 import me.rerere.rikkahub.ui.components.ai.shouldUseNativeLiquidGlass
+import me.rerere.rikkahub.ui.components.group.rememberModeSwitchAction
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupValue
@@ -66,6 +67,7 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
         onPauseOrDispose {}
     }
     val navController = LocalNavController.current
+    val switchMode = rememberModeSwitchAction(navController)
     val settings by vm.settings.collectAsStateWithLifecycle()
     var chooseDefaultMode by remember { mutableStateOf(false) }
     val liquidUnavailable by LiquidGlassCircuitBreaker.unavailable.collectAsStateWithLifecycle()
@@ -158,12 +160,13 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                             imMode = enabled
                             if (enabled) {
                                 scope.launch {
-                                    vm.updateSettingsAndAwait { latest -> latest.copy(uiMode = UiMode.CHAT) }
-                                    // Do not keep a role/group/pulse conversation underneath the work-only IM home.
+                                    vm.updateSettingsAndAwait { latest -> latest }
+                                    // All modes share IM navigation; keep the current mode when enabling it.
                                     navController.clearAndNavigate(Screen.Home)
                                 }
                             } else {
-                                navController.applyImMode(false)
+                                // Reuse each mode's classic entry instead of inventing an unowned work chat.
+                                switchMode(settings.uiMode)
                             }
                         },
                         supportingContent = { Text(stringResource(R.string.setting_page_im_mode_desc)) },

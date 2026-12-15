@@ -475,7 +475,7 @@ class RouteActivity : ComponentActivity() {
             }
             if (!loaded.defaultModeChosen) return@LaunchedEffect
             if (startupImMode) {
-                synchronizeLaunchMode(UiMode.CHAT)
+                synchronizeLaunchMode(loaded.uiMode)
                 startScreen = Screen.Home
                 return@LaunchedEffect
             }
@@ -537,7 +537,7 @@ class RouteActivity : ComponentActivity() {
             Box(modifier = Modifier.fillMaxSize())
             return
         }
-        val imRoot = startupImMode && startupDestination?.second.let { it == null || it == UiMode.CHAT }
+        val imRoot = startupImMode
         val initialStack = if (imRoot && initialScreen != Screen.Home) {
             arrayOf<NavKey>(Screen.Home, initialScreen)
         } else arrayOf<NavKey>(initialScreen)

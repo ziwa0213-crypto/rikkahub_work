@@ -293,6 +293,9 @@ sealed class TTSProviderSetting {
         val resourceId: String = "seed-tts-2.0",
         val speaker: String = "zh_female_vv_uranus_bigtts",
         val speechRate: Int = 0,
+        // Only used for ListSpeakers OpenAPI; independent from the synthesis API key.
+        val listSpeakersAccessKey: String = "",
+        val listSpeakersSecretKey: String = "",
     ) : TTSProviderSetting() {
         override fun copyProvider(id: Uuid, name: String): TTSProviderSetting =
             copy(id = id, name = name)

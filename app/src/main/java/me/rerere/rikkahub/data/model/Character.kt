@@ -82,6 +82,10 @@ data class Character(
     val styleNotesUpdatedAt: Long = 0L,
     val presence: PresenceConfig = PresenceConfig(),
     val presenceConversationId: Uuid? = null,
+    val ttsProviderId: Uuid? = null,
+    val ttsVoice: String = "",
+    val speechRate: Float = 1f,
+    val voiceGreeting: String = "",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
 )

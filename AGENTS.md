@@ -1,5 +1,14 @@
 # Repository Guidelines
 
+## 当前增量：220修复、IM全模式与F024第四期（2026-12-15）
+
+- 本批优先于219旧口径：非脉搏原文批次8轮；角色/群组超8000码点不整批拒绝，保留原文并用conversation_read同时带offset/char_offset续读；预算不足不越水位。候选100条、水位旧者优先、内存分页回绕；禁止抬到会话updateAt。脉搏旧7天/50候选路径不变。
+- IM覆盖四模式，开关开启保留当前模式、关闭复用对应经典入口；冷启动只读保存的uiMode，不以launchMode替代；角色/群组轻量列表，脉搏单tab。原四模式页面保留。
+- experimentalVoiceCall默认false；仅真实ROLE入口。独立ASR/TTS控制器，六ASR真停采集，HTTP先本地判停再等最终文本；通话轮通过内存队列标志保留到审批后结算，不入Room。F004审批规则不降级，ask_user仍走原answers结构。角色音色/语速/仅播开场白四字段默认兼容。
+- 火山ListSpeakers用独立默认空AK/SK，固定官方OpenAPI，HMAC-SHA256和分页；不复用合成APIKey。元数据客户端继承代理但移除请求记录、头日志、Content-Type改写与重定向，防凭证泄露/签名失效。内置53音色，另接ElevenLabs；无接口的保留手填。
+- 维护者版号3.4.0-work.1/219、DB35、依赖/签名/身份图标/个人菜单、HEAD/index保持。只GitHub编译、JVM、格式和文档；不Play/Lint/assemble/APK/AAB/ZIP、提交/推送/tag、设备/真实模型或账号。
+- 最终GitHub Debug/Release Kotlin、完整App/AI/Speech JVM及SpotlessCheck通过：verify-final.log，3分21秒、394任务（19执行/375未变）；284套件/1911项（1910通过、1缺既有归档样本跳过），零失败/错误。三个JVM任务均强制重新执行，1486份代码/资源输入验证前后hash一致。三语各3045键（+24）；2001份快照中1954份未变、47份修改、22份新增；106保护文件及HEAD/index保持。证据、JUnit、hash和正反补丁见artifacts/220-phase4-20261215/，补丁隔离往返应用校验通过、未对当前源码回滚；细节见docs/220-phase4-implementation-20261215.md。真实ASR/TTS/外放误打断率、主题布局、网络认证仍待维护者实测。
+
 ## 当前增量：219收尾与内容分节卷宗（2026-12-14）
 
 - 在前批dirty之上实施IM两处修正和工作/角色/群组做梦；维护者版号3.4.0-work.1/219、DB35保持。只GitHub源码编译/JVM/格式/说明，不Play/Lint/assemble/APK/AAB/ZIP、提交/推送/tag/设备或真实模型；个人菜单不动。

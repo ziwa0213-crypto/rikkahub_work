@@ -26,7 +26,7 @@ import me.rerere.rikkahub.utils.navigateToChatPage
 import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 
-internal fun shouldEnterImHome(mode: UiMode, imPreference: Boolean): Boolean = mode == UiMode.CHAT && imPreference
+internal fun shouldEnterImHome(mode: UiMode, imPreference: Boolean): Boolean = imPreference
 
 /** The drawer and both IM entry points share the same owner selection and navigation. */
 @Composable
@@ -46,7 +46,7 @@ internal fun rememberModeSwitchAction(navigator: Navigator = LocalNavController.
                     val current = settingsStore.awaitLoaded()
                     if (shouldEnterImHome(mode, context.readBooleanPreference(IM_MODE_PREFERENCE, false))) {
                         settingsStore.update { latest ->
-                            latest.copy(uiMode = UiMode.CHAT, characterId = latest.selectedCharacter()?.id)
+                            latest.copy(uiMode = mode, characterId = latest.selectedCharacter()?.id)
                         }
                         navigator.clearAndNavigate(Screen.Home)
                         return@launch

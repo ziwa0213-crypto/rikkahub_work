@@ -24,6 +24,7 @@ data class QueuedMessage(
     // Optional in-memory observer; null result means the queued message was withdrawn.
     val reply: CompletableDeferred<String?>? = null,
     val annotations: List<UIMessageAnnotation> = emptyList(),
+    val voiceCall: Boolean = false,
 ) : InboxItem
 
 /**
@@ -82,6 +83,7 @@ class ConversationInbox {
         answer: Boolean = true,
         reply: CompletableDeferred<String?>? = null,
         annotations: List<UIMessageAnnotation> = emptyList(),
+        voiceCall: Boolean = false,
     ) {
         if (parts.isEmptyInputMessage()) {
             reply?.complete(null)
@@ -93,6 +95,7 @@ class ConversationInbox {
                 answer = answer,
                 reply = reply,
                 annotations = annotations.toList(),
+                voiceCall = voiceCall,
             ),
         )
     }

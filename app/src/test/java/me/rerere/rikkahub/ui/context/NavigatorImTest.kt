@@ -17,9 +17,9 @@ class NavigatorImTest {
     }
 
     @Test
-    fun nonWorkModesNeverEnterImEvenWhenPreferenceIsRetained() {
+    fun allModesEnterImOnlyWhenPreferenceIsEnabled() {
         for (mode in listOf(UiMode.ROLE, UiMode.GROUP, UiMode.PULSE)) {
-            assertFalse(shouldEnterImHome(mode, true))
+            assertTrue(shouldEnterImHome(mode, true))
             assertFalse(shouldEnterImHome(mode, false))
         }
     }

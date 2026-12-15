@@ -7,6 +7,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.Tool
@@ -14,6 +16,9 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.db.fts.MessageSearchResult
 import me.rerere.rikkahub.data.db.fts.MessageSearchSort
+import me.rerere.rikkahub.data.ai.ContextBudget
+import me.rerere.rikkahub.data.ai.BackgroundContextBudgetExceeded
+import me.rerere.rikkahub.data.ai.BackgroundRequestBudget
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.utils.JsonInstantPretty
@@ -130,10 +135,13 @@ private const val READ_MESSAGE_LENGTH = 12_000
  * 给后台记忆整理用的对话查询工具，只能看到 [assistantIds] 这些助手的对话：
  * 独立记忆库的助手不该读到别的助手的对话内容。
  */
-fun createMemoryConversationTools(
+internal fun createMemoryConversationTools(
     conversationRepo: ConversationRepository,
     assistantIds: Set<Uuid>,
     allowedConversationIds: Set<Uuid>? = null,
+    segmentedRead: Boolean = true,
+    readTokenBudget: () -> Int = { Int.MAX_VALUE },
+    onReadBudgetExceeded: (BackgroundContextBudgetExceeded) -> Unit = {},
 ): List<Tool> = listOf(
     conversationSearchTool { query -> conversationRepo.searchMessagesOfAssistants(query, assistantIds)
         .filter { allowedConversationIds == null || it.conversationId in allowedConversationIds.map(Uuid::toString) } },
@@ -162,6 +170,16 @@ fun createMemoryConversationTools(
                             "Maximum number of messages to return (default: $READ_DEFAULT_LIMIT, max: $READ_MAX_LIMIT)"
                         )
                     })
+                    if (segmentedRead) {
+                        put("char_offset", buildJsonObject {
+                            put("type", "integer")
+                            put("description", "Unicode character offset within each message (default: 0). Keep offset at the returned message position when continuing.")
+                        })
+                        put("char_limit", buildJsonObject {
+                            put("type", "integer")
+                            put("description", "Maximum Unicode characters per message (default: 4000, max: 12000). Output may be reduced to fit the remaining context budget.")
+                        })
+                    }
                 },
                 required = listOf("conversation_id")
             )
@@ -176,6 +194,18 @@ fun createMemoryConversationTools(
             val offset = (args["offset"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
             val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: READ_DEFAULT_LIMIT).coerceIn(1, READ_MAX_LIMIT)
             val messages = conversation.dialogueMessages()
+            if (segmentedRead) {
+                val payload = try { memoryReadPage(conversation,
+                    offset, limit,
+                    (args["char_offset"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0),
+                    (args["char_limit"]?.jsonPrimitive?.intOrNull ?: 4000).coerceIn(1, READ_MESSAGE_LENGTH),
+                    readTokenBudget())
+                } catch (e: BackgroundContextBudgetExceeded) {
+                    onReadBudgetExceeded(e)
+                    throw e
+                }
+                return@Tool listOf(UIMessagePart.Text(payload.toString()))
+            }
             val payload = buildJsonObject {
                 put("title", conversation.title.ifBlank { "Untitled" })
                 put("total", messages.size)
@@ -201,3 +231,61 @@ internal fun Conversation.dialogueMessages(): List<UIMessage> =
 
 internal fun isMemoryConversationAllowed(conversation: Conversation, assistantIds: Set<Uuid>, allowedConversationIds: Set<Uuid>?): Boolean =
     conversation.assistantId in assistantIds && (allowedConversationIds == null || conversation.id in allowedConversationIds)
+
+/** The offsets are Unicode code points, matching the organizer's transcript truncation. */
+internal fun memoryReadPage(
+    conversation: Conversation,
+    offset: Int,
+    limit: Int,
+    charOffset: Int,
+    charLimit: Int,
+    tokenBudget: Int,
+): JsonObject {
+    val messages = conversation.dialogueMessages()
+    val result = mutableListOf<JsonObject>()
+    var nextPosition: Int? = null
+    fun payload(extra: JsonObject? = null) = buildJsonObject {
+        put("title", conversation.title.ifBlank { "Untitled" })
+        put("total", messages.size)
+        put("messages", buildJsonArray { result.forEach(::add); extra?.let(::add) })
+        put("next_offset", nextPosition?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: JsonNull)
+    }
+    fun tokens(value: JsonObject): Int = ContextBudget.estimateTokens(listOf(UIMessage.user(value.toString())))
+    fun fits(value: JsonObject): Boolean = tokens(value).toLong() + 32 <= tokenBudget
+    fun exhausted(value: JsonObject): Nothing = throw BackgroundContextBudgetExceeded(
+        BackgroundRequestBudget(limit = tokenBudget, reserve = 32, inputTokens = tokens(value)))
+    for (position in offset until minOf(messages.size.toLong(), offset.toLong() + limit).toInt()) {
+        val message = messages[position]
+        val text = message.toText()
+        val total = text.codePointCount(0, text.length)
+        // char_offset continues the selected message only. Subsequent messages start at zero;
+        // applying the same offset to them would silently drop their leading content.
+        val start = if (position == offset) charOffset.coerceIn(0, total) else 0
+        fun piece(count: Int) = buildJsonObject {
+            val end = start + count
+            put("position", position)
+            put("role", message.role.name)
+            put("date", message.createdAt.date.toString())
+            put("text", text.substring(text.offsetByCodePoints(0, start), text.offsetByCodePoints(0, end)))
+            put("truncated", end < total)
+            put("next_char_offset", if (end < total) kotlinx.serialization.json.JsonPrimitive(end) else JsonNull)
+            if (end < total) put("continuation",
+                "[truncated at $end characters; continue with conversation_read conversation_id=${conversation.id} offset=$position char_offset=$end]")
+        }
+        var low = 0
+        var high = minOf(charLimit, total - start)
+        nextPosition = position
+        while (low < high) {
+            val mid = low + (high - low + 1) / 2
+            if (fits(payload(piece(mid)))) low = mid else high = mid - 1
+        }
+        if (!fits(payload(piece(low))) || (low == 0 && start < total)) {
+            if (result.isEmpty()) exhausted(payload(piece(if (start < total) 1 else 0)))
+            break
+        }
+        result += piece(low)
+        nextPosition = if (start + low < total) position else (position + 1).takeIf { it < messages.size }
+        if (start + low < total) break
+    }
+    return payload().also { if (!fits(it)) exhausted(it) }
+}

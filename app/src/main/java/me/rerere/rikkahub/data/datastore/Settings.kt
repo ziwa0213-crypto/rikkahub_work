@@ -49,6 +49,7 @@ data class Settings(
     /** 实验性：DeepSeek 网页版登录供应商。关闭时入口隐藏，登录数据保留。 */
     val experimentalDeepSeekWeb: Boolean = false,
     val experimentalPresenceNextCheck: Boolean = false,
+    val experimentalVoiceCall: Boolean = false,
     val presenceToolsMigrated: Boolean = false,
     val displaySetting: DisplaySetting = DisplaySetting(),
     val networkSetting: NetworkSetting = NetworkSetting(),

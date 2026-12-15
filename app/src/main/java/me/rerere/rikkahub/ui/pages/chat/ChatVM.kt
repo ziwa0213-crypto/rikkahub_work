@@ -112,6 +112,9 @@ class ChatVM(
     val voiceSession = VoiceSessionController(viewModelScope, context::getString) {
         chatService.enqueueVoiceMessage(_conversationId, it)
     }
+    val voiceCall = VoiceCallController(viewModelScope,
+        { chatService.enqueueVoiceMessage(_conversationId, it, voiceCall = true) },
+        android.os.SystemClock::elapsedRealtime)
 
     // 异步任务 (从ChatService获取，响应式)
     val conversationJob: StateFlow<Job?> =
@@ -169,6 +172,7 @@ class ChatVM(
     }
 
     override fun onCleared() {
+        voiceCall.stop()
         voiceSession.stop()
         flushDraft()
         super.onCleared()

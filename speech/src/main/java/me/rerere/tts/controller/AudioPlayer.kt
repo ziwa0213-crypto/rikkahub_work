@@ -10,12 +10,17 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,11 +33,34 @@ import me.rerere.tts.model.PlaybackState
 import me.rerere.tts.model.PlaybackStatus
 import me.rerere.tts.model.TTSResponse
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+@OptIn(UnstableApi::class)
 class AudioPlayer(context: Context) {
-    private val player = ExoPlayer.Builder(context).build()
+    private val _amplitude = MutableStateFlow(0f)
+    val amplitude: StateFlow<Float> = _amplitude.asStateFlow()
+    private val meter = TeeAudioProcessor(object : TeeAudioProcessor.AudioBufferSink {
+        private var encoding = 2
+        override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+            this.encoding = encoding
+            _amplitude.value = 0f
+        }
+        override fun handleBuffer(buffer: ByteBuffer) {
+            _amplitude.value = decodedPcmAmplitude(buffer, encoding)
+        }
+    })
+    private val player = ExoPlayer.Builder(context, object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean
+        ): AudioSink =
+            DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(meter))
+                .setEnableFloatOutput(false)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams).build()
+    }).build()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _playbackState = MutableStateFlow(PlaybackState())
@@ -40,11 +68,21 @@ class AudioPlayer(context: Context) {
 
     private var positionJob: Job? = null
 
-    fun pause() = player.pause()
+    fun pause() {
+        player.pause()
+        _amplitude.value = 0f
+    }
     fun resume() = player.play()
-    fun stop() = player.stop()
+    fun stop() {
+        player.stop()
+        _amplitude.value = 0f
+    }
     fun clear() = player.clearMediaItems()
-    fun release() = player.release()
+    fun release() {
+        stopPositionUpdates()
+        scope.cancel()
+        player.release()
+    }
     fun seekBy(ms: Long) = player.seekTo(player.currentPosition + ms)
     fun setSpeed(speed: Float) {
         player.playbackParameters = PlaybackParameters(speed)
@@ -55,7 +93,9 @@ class AudioPlayer(context: Context) {
     suspend fun play(response: TTSResponse) = suspendCancellableCoroutine<Unit> { cont ->
         val bytes = if (response.format == AudioFormat.PCM) {
             pcmToWav(response.audioData, response.sampleRate ?: 24000)
-        } else response.audioData
+        } else {
+            response.audioData
+        }
 
         val dataSourceFactory = DataSource.Factory { ByteArrayDataSource(bytes) }
         val mediaSource = ProgressiveMediaSource.Factory(dataSourceFactory)
@@ -148,6 +188,7 @@ class AudioPlayer(context: Context) {
     }
 
     private fun stopPositionUpdates() {
+        _amplitude.value = 0f
         positionJob?.cancel()
         positionJob = null
     }
@@ -191,4 +232,3 @@ class AudioPlayer(context: Context) {
         ((value.toInt() shr 8) and 0xFF).toByte()
     )
 }
-

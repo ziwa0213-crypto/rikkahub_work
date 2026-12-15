@@ -73,6 +73,9 @@ import me.rerere.rikkahub.data.ai.mcp.McpManager
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.datastore.findModelById
+import me.rerere.rikkahub.data.model.findCharacter
+import me.rerere.rikkahub.data.datastore.getSelectedASRProvider
+import me.rerere.rikkahub.data.datastore.getSelectedTTSProvider
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.rikkahub.data.model.Assistant
@@ -138,6 +141,7 @@ internal fun FilesPicker(
     onSketch: () -> Unit,
     pulseMode: Boolean = false,
     onStartVoiceMode: (() -> Unit)? = null,
+    onStartVoiceCall: (() -> Unit)? = null,
     groupContextUsage: ContextUsage? = null,
     groupCompressTargetTokens: Int = 2000,
     groupCompressKeepRecent: Int = 32,
@@ -270,7 +274,9 @@ internal fun FilesPicker(
                 val showMcp = settings.mcpServers.isNotEmpty()
                 // 限制了上下文消息数就是滚动上下文，旧消息会自动移出，不需要压缩
                 val showCompress = groupMode || assistant.contextMessageLimit <= 0
-                val itemCount = 2 + listOf(showWorkspace, showWorkspace && showCwd, showMcp, showCompress).count { it }
+                val showCall = settings.experimentalVoiceCall && onStartVoiceCall != null &&
+                    settings.findCharacter(conversation.assistantId) != null && !groupMode && !pulseMode
+                val itemCount = 2 + listOf(showWorkspace, showWorkspace && showCwd, showMcp, showCompress, showCall).count { it }
                 var itemIndex = 0
                 Column(
                     verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
@@ -313,6 +319,24 @@ internal fun FilesPicker(
                             ownerScope = ownerScope,
                         )
 
+                    }
+                    if (showCall) {
+                        val available = me.rerere.rikkahub.ui.pages.chat.voiceCallAsrConfigured(settings.getSelectedASRProvider()) &&
+                            settings.findCharacter(conversation.assistantId)?.let {
+                                me.rerere.rikkahub.data.model.TtsVoiceCatalog.resolve(it, settings.ttsProviders,
+                                    settings.getSelectedTTSProvider())
+                            } != null
+                        SegmentedListItem(
+                            onClick = { onStartVoiceCall?.invoke() },
+                            shapes = ListItemDefaults.segmentedShapes(index = itemIndex++, count = itemCount),
+                            leadingContent = { Icon(HugeIcons.Voice, contentDescription = null) },
+                            supportingContent = { Text(stringResource(R.string.setting_page_experimental)) },
+                        ) {
+                            Text(stringResource(R.string.voice_call_title), color = if (available)
+                                MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                        }
+                    }
+                    if (showWorkspace) {
                         // Workspace CWD
                         if (showCwd) {
                             SegmentedListItem(

@@ -368,6 +368,7 @@ class ChatService(
     }
 
     private fun onSessionGenerationFinished(session: ConversationSession, cause: Throwable?) {
+        if (cause != null) finishVoiceCallReply(session, cause)
         // 取消只来自停止（已自行暂停）或删除，这里再暂停会盖掉停止后用户发送时恢复的队列
         if (cause != null && cause !is CancellationException) session.inbox.pause()
         if (session.isTemporaryCharacterTurn) return
@@ -822,7 +823,7 @@ class ChatService(
     }
 
     /** Enqueue immediately; the result belongs to this item even after edits or later turns. */
-    fun enqueueVoiceMessage(conversationId: Uuid, text: String): Deferred<String?> {
+    fun enqueueVoiceMessage(conversationId: Uuid, text: String, voiceCall: Boolean = false): Deferred<String?> {
         val session = sessionManager.getOrCreate(conversationId)
         val reply = CompletableDeferred<String?>()
         synchronized(session) {
@@ -834,7 +835,7 @@ class ChatService(
                 context.getString(R.string.chat_page_voice_tools_before_resume)
             }
             if (session.inbox.state.value.messages.isEmpty()) session.inbox.resume()
-            session.inbox.enqueue(listOf(UIMessagePart.Text(text)), reply = reply)
+            session.inbox.enqueue(listOf(UIMessagePart.Text(text)), reply = reply, voiceCall = voiceCall)
             dispatchInbox(conversationId)
         }
         return reply
@@ -887,6 +888,10 @@ class ChatService(
                 val processedContent = if (conversation.isGroupChat()) queued.parts else queued.parts.replaceUserRegexes(assistant)
 
                 val previousIds = session.state.value.currentMessages.mapTo(HashSet()) { it.id }
+                if (queued.voiceCall && queued.reply != null) {
+                    check(session.voiceCallReply == null) { "Another voice call turn is pending" }
+                    session.voiceCallReply = VoiceCallReply(queued.reply, previousIds)
+                }
                 // 等待中的通知存成用户消息之前的节点：写进回复的话，重新生成时就丢了。
                 // 不回复时留在收件箱，这一轮结束后单独开一轮
                 val notices = if (queued.answer) session.inbox.takeNotices() else emptyList()
@@ -907,7 +912,9 @@ class ChatService(
                 // 开始补全
                 val result = if (queued.answer) runTurn(session).also { inputVariablesPending = false } else null
 
-                queued.reply?.completeWith(runCatching {
+                if (queued.voiceCall) {
+                    settleVoiceCallTurn(session, result)
+                } else queued.reply?.completeWith(runCatching {
                     check(result != TurnResult.Failed) { context.getString(R.string.chat_page_voice_generation_failed) }
                     check((result as? TurnResult.Finished)?.reason !is AgentFinishReason.AwaitingApproval) {
                         context.getString(R.string.chat_page_voice_tool_approval)
@@ -920,13 +927,16 @@ class ChatService(
                 // The ordinary autoplay collector must not read a late voice reply again.
                 if (queued.reply == null) _generationDoneFlow.emit(conversationId)
             } catch (e: CancellationException) {
+                if (queued.voiceCall) finishVoiceCallReply(session, e)
                 queued.reply?.completeExceptionally(e)
                 throw e
             } catch (e: Exception) {
+                if (queued.voiceCall) finishVoiceCallReply(session, e)
                 queued.reply?.completeExceptionally(e)
                 e.printStackTrace()
                 reportFailure(session, e, R.string.error_title_send_message)
             } catch (e: Throwable) {
+                if (queued.voiceCall) finishVoiceCallReply(session, e)
                 queued.reply?.completeExceptionally(e)
                 Log.e(TAG, "sendQueuedMessage failed with Error conv=$conversationId", e)
                 reportFailure(
@@ -1031,6 +1041,21 @@ class ChatService(
         }
     }
 
+    private fun settleVoiceCallTurn(session: ConversationSession, result: TurnResult?) {
+        if ((result as? TurnResult.Finished)?.reason is AgentFinishReason.AwaitingApproval) return
+        finishVoiceCallReply(session, if (result == TurnResult.Failed)
+            IllegalStateException(context.getString(R.string.chat_page_voice_generation_failed)) else null)
+    }
+
+    private fun finishVoiceCallReply(session: ConversationSession, error: Throwable?) {
+        synchronized(session) {
+            val pending = session.voiceCallReply ?: return
+            session.voiceCallReply = null
+            if (error == null) pending.complete(session.state.value)
+            else pending.reply.completeExceptionally(error)
+        }
+    }
+
     // ---- 处理工具调用审批 ----
 
     fun handleToolApproval(
@@ -1066,13 +1091,16 @@ class ChatService(
                         session.flush()
 
                         // Only continue generation when all pending tools are handled
+                        val voiceOwned = session.voiceCallReply != null
                         if (!updated.isAwaitingToolApproval) {
-                            runTurn(session)
+                            val result = runTurn(session)
+                            settleVoiceCallTurn(session, result)
                         }
-
-                        _generationDoneFlow.emit(conversationId)
+                        if (!voiceOwned) _generationDoneFlow.emit(conversationId)
                     }
                 } catch (e: Exception) {
+                    finishVoiceCallReply(session, e)
+                    if (e is CancellationException) throw e
                     reportFailure(session, e, R.string.error_title_tool_approval)
                 }
             }
@@ -1120,7 +1148,8 @@ class ChatService(
             // 中途压缩把检查点插在回复之后；重新生成较早的消息时后面还有别的节点，不压缩
             val canCompress = regenerateNodeId == null || conversation.messageNodes.lastOrNull()?.id == regenerateNodeId
 
-            val turn = requestFactory.createContext(settings, conversation, mode = conversation.assistantMode(settings))
+            val turn = requestFactory.createContext(settings, conversation, mode = conversation.assistantMode(settings),
+                voiceCall = session.voiceCallReply != null)
             turn.stTurn?.captureHistory(target.history)
             senderName = if (turn.assistant.useAssistantAvatar) {
                 turn.assistant.name.ifEmpty { context.getString(R.string.assistant_page_default_assistant) }

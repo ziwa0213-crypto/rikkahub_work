@@ -107,7 +107,7 @@ fun CharacterPicker(
 }
 
 @Composable
-private fun CharacterPickerSheet(
+internal fun CharacterPickerSheet(
     settings: Settings,
     currentId: Uuid?,
     onSelect: (Character) -> Unit,

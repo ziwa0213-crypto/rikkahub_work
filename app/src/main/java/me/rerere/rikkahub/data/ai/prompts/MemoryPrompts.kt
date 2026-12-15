@@ -207,7 +207,9 @@ internal fun buildMemoryConsolidationPrompt(fullReview: Boolean): String =
         "Most runs should produce zero to two records, often zero. If nothing is worth recording, finish without calling any tool.",
         "Write every new fact that passes the [stated] test; there is no arbitrary record count limit."
     ) + "\n\n" + ENTITY_REVIEW + "\nKeep the [stated] evidence and sensitive-information rules above. " +
-        "Chronicles are optional in work mode; never store assistant suggestions as user facts.\n" + CHRONICLE_FORMAT
+        "Chronicles are optional in work mode; never store assistant suggestions as user facts.\n" + CHRONICLE_FORMAT +
+        "\n" +
+        MEMORY_COMPLETENESS
 
 private val MEMORY_CHARACTER_INTRO = """
     You are the memory organizer for a role-play character. You are given the character's memory store (a set of Markdown files), a summary of earlier conversation, and the role-play turns that finished since the store was last organized.
@@ -306,6 +308,7 @@ internal fun buildCharacterMemoryConsolidationPrompt(fullReview: Boolean): Strin
     appendLine()
     appendLine(ENTITY_REVIEW)
     appendLine(CHRONICLE_FORMAT)
+    appendLine(MEMORY_COMPLETENESS)
     if (fullReview) {
         appendLine()
         appendLine()
@@ -321,6 +324,17 @@ internal fun buildGroupMemoryConsolidationPrompt(fullReview: Boolean): String =
         to one member. Never present private information as common knowledge. Record changes in
         relationships between members and keep their different viewpoints distinct.
     """.trimIndent()
+
+private val MEMORY_COMPLETENESS = """
+    Before writing, output an explicit inventory mapping: entity -> target file path.
+    When a message has a [truncated ...] marker, use conversation_read with BOTH its message
+    offset and next char_offset; continue until truncated=false before recording its contents.
+    Chronicle sections must preserve relevant exact quotes with attribution, times, links when
+    provided, and foreshadowing or unfinished matters. Never invent missing dates or URLs.
+    Before finishing, check each inventory item against the files actually written: it must either
+    be saved at the mapped path or have an explicit reason for omission. Respect the existing
+    evidence and privacy restrictions; an inventory is not permission to store sensitive data.
+""".trimIndent()
 
 /** 主对话 system prompt 里的记忆片段：全文注入 profile 和 preferences，其余文件只给清单 */
 internal fun buildMemoryPrompt(files: List<MemoryFile>): String = buildString {

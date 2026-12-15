@@ -270,6 +270,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null, as
         return
     }
 
+    VoiceCallHost(vm, setting, assistant) {
     when {
         // IM 模式下聊天页是从 Home 推进来的二级页面，不带抽屉；宽屏时它在首页右侧，不需要返回按钮
         imMode -> {
@@ -367,6 +368,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null, as
                 scope.launch { drawerState.close() }
             }
         }
+    }
     }
 }
 
@@ -1187,6 +1189,12 @@ private fun ChatFilesPickerSheet(
             onPickFile = attachmentPickerActions.onPickFile,
             onSketch = attachmentPickerActions.onSketch,
             pulseMode = conversation.isPulseChat(),
+            onStartVoiceCall = LocalStartVoiceCall.current?.let { start -> {
+                dismissAll()
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+                start()
+            } },
             onStartVoiceMode = if (
                 setting.getSelectedASRProvider()?.supportsServerVadVoiceMode == true &&
                 voiceState.phase == VoicePhase.Off

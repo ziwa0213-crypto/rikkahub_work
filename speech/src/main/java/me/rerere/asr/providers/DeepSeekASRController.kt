@@ -131,6 +131,11 @@ class DeepSeekASRController(
         }
     }
 
+    override fun pauseCapture() {
+        recorderJob?.cancel()
+        releaseRecorder()
+    }
+
     override fun dispose() {
         recorderJob?.cancel()
         flushJob?.cancel()

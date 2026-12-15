@@ -48,7 +48,8 @@ internal data class MemoryConsolidationBatch(
                     limits.userLength,
                     limits.assistantLength,
                     tokenBounded = true,
-                    complete = detailed
+                    complete = detailed,
+                    conversationId = conversation.id.toString(),
                 ),
             summary = if (characterMode) {
                 ContextBudget.truncateText(

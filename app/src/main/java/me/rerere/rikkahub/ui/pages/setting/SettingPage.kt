@@ -328,6 +328,12 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         headlineContent = { Text(stringResource(R.string.setting_experimental_presence_next_check)) },
                         supportingContent = { Text(stringResource(R.string.setting_experimental_presence_next_check_desc)) },
                     )
+                    switchItem(
+                        checked = settings.experimentalVoiceCall,
+                        onCheckedChange = { checked -> vm.updateSettings { it.copy(experimentalVoiceCall = checked) } },
+                        headlineContent = { Text(stringResource(R.string.voice_call_title)) },
+                        supportingContent = { Text(stringResource(R.string.voice_call_description)) },
+                    )
                 }
             }
 

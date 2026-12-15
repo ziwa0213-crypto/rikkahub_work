@@ -166,8 +166,8 @@ class ChronicleMemoryTest {
     @Test fun batchesNeverSplitEqualTimestampGroupsOrSkipUnfinishedTurns() {
         val messages = (1..13).flatMap { n -> listOf(message(n * 2, MessageRole.USER), message(n * 2 + 1, MessageRole.ASSISTANT)) }
         val first = pendingOriginalMemoryTurns(messages, 0, timeZone = TimeZone.UTC)
-        assertEquals(12, first.turns.size)
-        assertEquals(1, pendingOriginalMemoryTurns(messages, first.consolidatedThrough!!, timeZone = TimeZone.UTC).totalTurns)
+        assertEquals(8, first.turns.size)
+        assertEquals(5, pendingOriginalMemoryTurns(messages, first.consolidatedThrough!!, timeZone = TimeZone.UTC).totalTurns)
         val sameTime = messages.map { it.copy(createdAt = messages.first().createdAt) }
         val blocked = pendingOriginalMemoryTurns(sameTime, 0, timeZone = TimeZone.UTC)
         assertEquals(13, blocked.totalTurns)
@@ -206,7 +206,7 @@ class ChronicleMemoryTest {
         }
         var mark = 0L
         val seen = mutableListOf<Uuid>()
-        repeat(5) {
+        repeat(7) {
             val batch = pendingOriginalMemoryTurns(messages, mark, timeZone = TimeZone.UTC)
             seen += batch.turns.flatMap { it.messages }.map { it.value.id }
             mark = batch.consolidatedThrough!!
@@ -240,13 +240,13 @@ class ChronicleMemoryTest {
         assertFalse(isMemoryConversationAllowed(own.copy(assistantId = Uuid.random()), setOf(GROUP_CHAT_ASSISTANT_ID), allowed))
     }
 
-    @Test fun oversizedStoryMessageIsRejectedInsteadOfSilentlyClipped() {
+    @Test fun oversizedStoryMessageIncludesExactContinuationWithoutMutatingOriginal() {
         val messages = listOf(message(1, MessageRole.USER, "字".repeat(8001)), message(2, MessageRole.ASSISTANT))
         val conversation = Conversation(assistantId = Uuid.random(), messageNodes = messages.map { it.toMessageNode() })
         val batch = MemoryConsolidationBatch(conversation, pendingOriginalMemoryTurns(messages, 0, timeZone = TimeZone.UTC))
-        assertTrue(runCatching {
-            batch.input(MemoryConsolidationLimits(userLength = 8000, assistantLength = 8000), true)
-        }.isFailure)
+        val input = batch.input(MemoryConsolidationLimits(userLength = 8000, assistantLength = 8000), true)
+        assertTrue(input.newTurns.contains("字".repeat(8000)))
+        assertTrue(input.newTurns.contains("conversation_id=${conversation.id} offset=0 char_offset=8000"))
         assertEquals(8001, messages.first().toText().length)
     }
 

@@ -24,6 +24,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.model.Character
+import me.rerere.rikkahub.data.model.Group
+import me.rerere.rikkahub.data.repository.ConversationRepository
+import me.rerere.rikkahub.data.repository.PulseRepository
+import me.rerere.rikkahub.ui.pages.character.CharacterPickerSheet
+import me.rerere.rikkahub.ui.pages.group.rememberGroupVM
+import org.koin.compose.koinInject
 import me.rerere.rikkahub.data.datastore.UiMode
 import me.rerere.rikkahub.ui.components.group.rememberModeSwitchAction
 import me.rerere.rikkahub.ui.components.group.icon
@@ -83,8 +95,31 @@ private val ToolbarClearance = 96.dp
 fun HomePage(vm: HomeVM = koinViewModel()) {
     val navController = LocalNavController.current
     val settings = LocalSettings.current
-    var tab by rememberSaveable { mutableStateOf(HomeTab.Conversations) }
+    var tab by rememberSaveable(settings.uiMode) { mutableStateOf(HomeTab.Conversations) }
     var showAssistantPicker by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val store = koinInject<SettingsStore>()
+    val conversations = koinInject<ConversationRepository>()
+    val pulse = koinInject<PulseRepository>()
+    val groups = rememberGroupVM()
+    LaunchedEffect(settings.uiMode) { showAssistantPicker = false }
+    fun openCharacter(character: Character, fresh: Boolean) { scope.launch {
+        val current = store.awaitLoaded().characters.firstOrNull { it.id == character.id } ?: return@launch
+        store.update { it.copy(uiMode = UiMode.ROLE, characterId = current.id) }
+        val recent = if (fresh) null else conversations.getConversationsOfAssistant(current.id).first().firstOrNull()?.id
+        navigateToChatPage(navController, chatId = recent ?: kotlin.uuid.Uuid.random())
+    } }
+    fun openGroup(group: Group, fresh: Boolean) {
+        groups.selectGroup(group.id)
+        val recent = group.conversationIds.lastOrNull().takeUnless { fresh }
+        if (recent == null) groups.createConversation(group.id) { navigateToChatPage(navController, it) }
+        else { groups.selectConversation(group.id, recent); navigateToChatPage(navController, recent) }
+    }
+    val ownersLabel = when (settings.uiMode) {
+        UiMode.ROLE -> R.string.character_settings_title
+        UiMode.GROUP -> R.string.group_mode_group
+        else -> R.string.home_page_tab_assistants
+    }
     val generatingIds by vm.generatingIds.collectAsStateWithLifecycle()
     // 宽屏并排时高亮右侧正在显示的会话
     val selectedId = if (isHomeTwoPane()) navController.currentChat?.id else null
@@ -103,12 +138,16 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
                     onProfile = { navController.navigate(Screen.Profile) },
                 )
                 SectionHeader(
-                    title = stringResource(tab.labelRes),
+                    title = stringResource(if (tab == HomeTab.Assistants) ownersLabel else tab.labelRes),
                     actions = {
                         // 新建、排序、删除助手都在原来的助手管理页
                         if (tab == HomeTab.Assistants) {
-                            IconButton(onClick = { navController.navigate(Screen.Assistant) }) {
-                                Icon(HugeIcons.UserSettings01, stringResource(R.string.assistant_page_title))
+                            IconButton(onClick = { navController.navigate(when (settings.uiMode) {
+                                UiMode.ROLE -> Screen.CharacterList
+                                UiMode.GROUP -> Screen.Groups
+                                else -> Screen.Assistant
+                            }) }) {
+                                Icon(HugeIcons.UserSettings01, stringResource(ownersLabel))
                             }
                         }
                     },
@@ -139,7 +178,10 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
                         onDelete = vm::deleteConversation,
                     )
 
-                    HomeTab.Assistants -> AssistantsTab(
+                    HomeTab.Assistants -> if (settings.uiMode == UiMode.ROLE || settings.uiMode == UiMode.GROUP) {
+                        HomeOwnersTab(settings, contentPadding,
+                            onCharacter = { openCharacter(it, false) }, onGroup = { openGroup(it, false) })
+                    } else AssistantsTab(
                         settings = settings,
                         gridState = assistantGridState,
                         contentPadding = contentPadding,
@@ -156,11 +198,15 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
             HomeToolbar(
                 selected = tab,
                 generatingCount = generatingIds.size,
+                showOwners = settings.uiMode != UiMode.PULSE,
+                ownersLabel = ownersLabel,
                 onSelect = { tab = it },
                 // 会话不按助手区分，新建前先选助手；只有一个助手时不用选
                 onNewChat = {
-                    val only = settings.assistants.singleOrNull()
-                    if (only != null) {
+                    val only = settings.assistants.singleOrNull().takeIf { settings.uiMode == UiMode.CHAT }
+                    if (settings.uiMode == UiMode.PULSE) {
+                        scope.launch { navigateToChatPage(navController, pulse.ensurePulseConversation()) }
+                    } else if (only != null) {
                         navigateToChatPage(navController, assistantId = only.id)
                     } else {
                         showAssistantPicker = true
@@ -174,7 +220,17 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
     }
 
     if (showAssistantPicker) {
-        NewChatAssistantSheet(
+        when (settings.uiMode) {
+            UiMode.ROLE -> CharacterPickerSheet(settings, settings.characterId,
+                onSelect = { showAssistantPicker = false; openCharacter(it, true) },
+                onDismiss = { showAssistantPicker = false })
+            UiMode.GROUP -> androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showAssistantPicker = false }) {
+                HomeOwnersTab(settings, PaddingValues(16.dp), onCharacter = {}, onGroup = {
+                    showAssistantPicker = false; openGroup(it, true)
+                })
+            }
+            UiMode.PULSE -> Unit
+            UiMode.CHAT -> NewChatAssistantSheet(
             settings = settings,
             onSelect = { assistant ->
                 showAssistantPicker = false
@@ -182,6 +238,7 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
             },
             onDismiss = { showAssistantPicker = false },
         )
+        }
     }
 }
 
@@ -273,6 +330,8 @@ private fun HomeToolbar(
     generatingCount: Int,
     onSelect: (HomeTab) -> Unit,
     onNewChat: () -> Unit,
+    showOwners: Boolean,
+    ownersLabel: Int,
     modifier: Modifier = Modifier,
 ) {
     HorizontalFloatingToolbar(
@@ -295,7 +354,7 @@ private fun HomeToolbar(
             }
         },
     ) {
-        HomeTab.entries.forEach { item ->
+        HomeTab.entries.filter { showOwners || it == HomeTab.Conversations }.forEach { item ->
             IconToggleButton(
                 checked = item == selected,
                 onCheckedChange = { onSelect(item) },
@@ -314,7 +373,7 @@ private fun HomeToolbar(
                         }
                     },
                 ) {
-                    Icon(item.icon, contentDescription = stringResource(item.labelRes))
+                    Icon(item.icon, contentDescription = stringResource(if (item == HomeTab.Assistants) ownersLabel else item.labelRes))
                 }
             }
         }

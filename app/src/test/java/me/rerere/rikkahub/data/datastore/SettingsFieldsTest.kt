@@ -86,6 +86,7 @@ class SettingsFieldsTest {
         assertEquals(null, settings.memoryModelId)
         assertEquals(true, settings.dynamicColor)
         assertEquals(8080, settings.webServerPort)
+        assertFalse(settings.experimentalVoiceCall)
     }
 
     @Test
@@ -146,6 +147,7 @@ private val SAMPLE = Settings(
     developerMode = true,
     experimentalCharacterMode = true,
     experimentalPresenceNextCheck = true,
+    experimentalVoiceCall = true,
     presenceToolsMigrated = true,
     shizukuCapabilities = setOf("screenshot", "dumpsys"),
     defaultMode = UiMode.ROLE,
@@ -247,6 +249,7 @@ private val STORED_KEYS = setOf(
     "developer_mode",
     "experimental_character_mode",
     "experimental_presence_next_check",
+    "experimental_voice_call",
     "presence_tools_migrated",
     "shizuku_capabilities",
     "experimental_deepseek_web",

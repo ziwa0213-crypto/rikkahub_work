@@ -71,6 +71,7 @@ fun rememberCustomTtsState(): CustomTtsState {
  * Interface defining the public API of our custom TTS state holder.
  */
 interface CustomTtsState {
+    val amplitude: StateFlow<Float>
     /** Flow indicating if the TTS provider is available and ready. */
     val isAvailable: StateFlow<Boolean>
 
@@ -132,6 +133,7 @@ private class CustomTtsStateImpl(
     private var currentJob: Job? = null
 
     override val isAvailable: StateFlow<Boolean> get() = controller.isAvailable
+    override val amplitude: StateFlow<Float> get() = controller.amplitude
     override val isSpeaking: StateFlow<Boolean> get() = controller.isSpeaking
     override val error: StateFlow<String?> get() = controller.error
     override val currentChunk: StateFlow<Int> get() = controller.currentChunk

@@ -57,6 +57,7 @@ internal fun CharacterDetailPage(id: String) {
     var error by remember { mutableStateOf<String?>(null) }
     var installing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var showVoiceSettings by remember { mutableStateOf(false) }
     fun update(block: (Character) -> Character) {
         scope.launch { store.update { latest -> latest.copy(characters = latest.characters.map {
             if (it.id == owner) block(it).copy(updatedAt = System.currentTimeMillis()) else it
@@ -142,6 +143,11 @@ internal fun CharacterDetailPage(id: String) {
                 6 -> {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                         CardGroup {
+                            if (settings.experimentalVoiceCall) item(
+                                onClick = { showVoiceSettings = true },
+                                headlineContent = { Text(stringResource(R.string.voice_call_title)) },
+                                supportingContent = { Text(stringResource(R.string.voice_call_settings)) },
+                            )
                             item(
                                 onClick = { nav.navigate(Screen.CharacterMemory(id)) },
                                 leadingContent = { CardGroupIcon(HugeIcons.Brain02) },
@@ -165,6 +171,10 @@ internal fun CharacterDetailPage(id: String) {
                 }
             }
         }
+    }
+    if (showVoiceSettings && character != null) {
+        me.rerere.rikkahub.ui.pages.chat.VoiceCallSettingsSheet(character, settings,
+            update = { change -> update(change) }, onDismiss = { showVoiceSettings = false })
     }
     RikkaConfirmDialog(show = deleting && character != null, onDismiss = { deleting = false },
         title = stringResource(R.string.confirm_delete), confirmText = stringResource(R.string.delete),

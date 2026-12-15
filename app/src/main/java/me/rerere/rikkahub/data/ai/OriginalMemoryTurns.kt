@@ -6,6 +6,8 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessageAnnotation
 
+internal const val ORIGINAL_MEMORY_BATCH_TURNS = 8
+
 /** Unlike the legacy Pulse path, checkpoints never hide original turns from the organizer. */
 internal fun pendingOriginalMemoryTurns(
     messages: List<UIMessage>,
@@ -29,7 +31,7 @@ internal fun pendingOriginalMemoryTurns(
         .takeWhile { it.isFinished }.filter { turn ->
             turn.messages.all { it.value.time() <= throughTime }
         }.map { turn -> MemoryTurn(turn.messages.filter { it.value.time() > consolidatedAt }) }
-    val count = (1..minOf(12, closed.size)).lastOrNull { size ->
+    val count = (1..minOf(ORIGINAL_MEMORY_BATCH_TURNS, closed.size)).lastOrNull { size ->
         closed.take(size).maxOf { turn -> turn.messages.maxOf { it.value.time() } } <
             (closed.drop(size).minOfOrNull { turn -> turn.messages.minOf { it.value.time() } } ?: Long.MAX_VALUE)
     } ?: 0

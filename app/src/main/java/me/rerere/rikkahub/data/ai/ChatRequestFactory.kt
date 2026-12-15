@@ -105,6 +105,7 @@ class ChatTurnContext(
     val referencedMemories: List<MemoryFile> = emptyList(),
     val character: Character? = null,
     val presenceToolsEnabled: Boolean = true,
+    val voiceCall: Boolean = false,
 ) {
     internal var stTurn: CharacterStTurn? = null
 }
@@ -175,6 +176,7 @@ class ChatRequestFactory(
         pulseInstruction: String? = null,
         mode: AssistantMode = conversation.assistantMode(settings),
         presenceToolsEnabled: Boolean = true,
+        voiceCall: Boolean = false,
     ): ChatTurnContext {
         // 模型、思考级别、搜索、工具等以会话上固定的配置为准
         check(!conversation.isDeletedCharacterChat(settings)) { context.getString(R.string.character_deleted) }
@@ -221,6 +223,7 @@ class ChatRequestFactory(
             pulseInstruction = resolvePulseInstruction(conversation, pulseInstruction),
             character = route.character,
             presenceToolsEnabled = presenceToolsEnabled,
+            voiceCall = voiceCall && roleOwned,
         ).also { turn ->
             turn.stTurn = route.character?.let { CharacterStTurn(it, settings, conversation.id, macroStorage.registry, conversation.currentMessages) }
         }
@@ -464,6 +467,10 @@ internal fun buildSystemPrompt(turn: ChatTurnContext, messages: List<UIMessage>)
     if (effectiveSystemPrompt.isNotBlank()) append(effectiveSystemPrompt)
     appendPulseInstruction(this, turn.pulseInstruction)
     appendPresenceInstruction(this, turn.character, turn.presenceToolsEnabled)
+    if (turn.voiceCall && turn.character != null) {
+        appendLine()
+        appendLine(me.rerere.rikkahub.ui.pages.chat.VOICE_CALL_OUTPUT_RULES.trimIndent())
+    }
     if (assistant.enableMemory) {
         appendLine()
         append(buildRowMemoryPrompt(turn.rowMemories))

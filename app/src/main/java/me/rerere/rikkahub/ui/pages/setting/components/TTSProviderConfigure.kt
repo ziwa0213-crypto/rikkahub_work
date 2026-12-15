@@ -1265,6 +1265,18 @@ private fun CardGroupScope.volcengineTTSItems(
     setting: TTSProviderSetting.Volcengine,
     onValueChange: (TTSProviderSetting) -> Unit
 ) {
+    formItem(headlineContent = { Text(stringResource(R.string.voice_call_list_access_key)) },
+        supportingContent = { Text(stringResource(R.string.voice_call_refresh_credentials)) }) {
+        OutlinedTextField(value = setting.listSpeakersAccessKey,
+            onValueChange = { onValueChange(setting.copy(listSpeakersAccessKey = it)) },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+    }
+    formItem(headlineContent = { Text(stringResource(R.string.voice_call_list_secret_key)) }) {
+        OutlinedTextField(value = setting.listSpeakersSecretKey,
+            onValueChange = { onValueChange(setting.copy(listSpeakersSecretKey = it)) },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+    }
     formItem(
         headlineContent = { Text("API Key") },
         supportingContent = { Text("请填写豆包语音控制台的 API Key，不是火山方舟控制台的 API Key。") }

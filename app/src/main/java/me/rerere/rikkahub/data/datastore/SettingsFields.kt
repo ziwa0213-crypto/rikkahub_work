@@ -105,6 +105,9 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         plain(EXPERIMENTAL_PRESENCE_NEXT_CHECK, Settings::experimentalPresenceNextCheck) {
             copy(experimentalPresenceNextCheck = it)
         },
+        plain(EXPERIMENTAL_VOICE_CALL, Settings::experimentalVoiceCall) {
+            copy(experimentalVoiceCall = it)
+        },
         plain(PRESENCE_TOOLS_MIGRATED, Settings::presenceToolsMigrated) { copy(presenceToolsMigrated = it) },
 
         // 模型选择

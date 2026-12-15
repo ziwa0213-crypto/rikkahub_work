@@ -33,9 +33,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSource
 import org.json.JSONArray
 import org.json.JSONObject
-import okio.BufferedSource
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Collections
@@ -131,6 +131,11 @@ class StepASRController(
                 _state.update { it.copy(status = ASRStatus.Idle) }
             }
         }
+    }
+
+    override fun pauseCapture() {
+        recorderJob?.cancel()
+        releaseRecorder()
     }
 
     override fun dispose() {
