@@ -25,15 +25,17 @@ data class VoiceCallState(
     val transcript: String = "",
     val response: String = "",
     val error: String? = null,
+    val idle: Boolean = true,
+    val holding: Boolean = false,
 ) {
     val active: Boolean get() = phase != VoicePhase.Off
 }
 
-/** One actor owns capture/playback transitions. No queue item or model request is speculative. */
+/** One actor owns capture/playback transitions. Only a held gesture can open the microphone. */
 class VoiceCallController(
     private val scope: CoroutineScope,
     private val enqueue: (String) -> Deferred<String?>,
-    private val now: () -> Long,
+    @Suppress("UNUSED_PARAMETER") now: () -> Long,
 ) {
     private val mutableState = MutableStateFlow(VoiceCallState())
     val state = mutableState.asStateFlow()
@@ -47,11 +49,13 @@ class VoiceCallController(
         data class Text(val epoch: Long, val text: String) : Event
         data class Reply(val text: String?) : Event
         data class Played(val epoch: Long) : Event
+        data class PlaybackFailed(val epoch: Long, val error: Exception) : Event
         data class Failed(val error: Exception) : Event
         data class CaptureFailed(val epoch: Long, val error: Exception) : Event
         data object CaptureChanged : Event
-        data object Interrupt : Event
-        data object Submit : Event
+        data object HoldStart : Event
+        data object HoldEnd : Event
+        data object HoldCancel : Event
         data class Approval(val blocked: Boolean, val question: VoiceCallQuestion?) : Event
     }
 
@@ -60,12 +64,12 @@ class VoiceCallController(
         serverVad: Boolean,
         speak: suspend (String) -> Unit,
         stopSpeaking: () -> Unit,
-        isPlaying: () -> Boolean,
+        @Suppress("UNUSED_PARAMETER") isPlaying: () -> Boolean,
         greeting: String = "",
         answerQuestion: (VoiceCallQuestion, String) -> Unit = { _, _ -> },
     ) {
         if (session?.isActive == true) return
-        mutableState.value = VoiceCallState(VoicePhase.Connecting)
+        mutableState.value = VoiceCallState(VoicePhase.Connecting, idle = false)
         stopAudio = stopSpeaking
         val channel = Channel<Event>(Channel.UNLIMITED)
         val owner = ++generation
@@ -80,7 +84,13 @@ class VoiceCallController(
                     var question: VoiceCallQuestion? = null
                     var questionKey: String? = null
                     var manualEnd: Long? = null
-                    val gate = VoiceCallSpeechGate()
+                    var replyPending = false
+
+                    fun enterIdle() {
+                        mutableState.update {
+                            it.copy(phase = VoicePhase.Listening, idle = true, holding = false, transcript = "")
+                        }
+                    }
 
                     suspend fun closeCapture() {
                         captureEpoch++
@@ -88,6 +98,15 @@ class VoiceCallController(
                         recorder = null
                         capture?.cancelAndJoin()
                         capture = null
+                        manualEnd = null
+                    }
+
+                    suspend fun stopPlayback() {
+                        // Invalidate even a completion/failure that was queued before cancellation.
+                        playbackEpoch++
+                        stopSpeaking()
+                        playback?.cancelAndJoin()
+                        playback = null
                     }
 
                     fun openCapture() {
@@ -96,71 +115,51 @@ class VoiceCallController(
                             return
                         }
                         val epoch = ++captureEpoch
-                        gate.reset()
+                        manualEnd = null
+                        mutableState.update {
+                            it.copy(
+                                phase = VoicePhase.Listening,
+                                idle = false,
+                                holding = true,
+                                transcript = "",
+                                response = "",
+                                error = null
+                            )
+                        }
                         capture = launch {
-                            val asr = createAsr()
-                            recorder = asr
+                            var asr: ASRController? = null
                             try {
-                                asr.start {}
+                                val activeAsr = createAsr()
+                                asr = activeAsr
+                                recorder = activeAsr
+                                activeAsr.start {}
                                 withTimeout(15_000) {
-                                    asr.state.first {
+                                    activeAsr.state.first {
                                         check(it.errorMessage == null) { it.errorMessage.orEmpty() }
+                                        check(it.status != ASRStatus.Error) { "Speech recognition disconnected" }
                                         it.status != ASRStatus.Connecting
                                     }
                                 }
-                                if (state.value.phase != VoicePhase.Speaking) {
-                                    mutableState.update { it.copy(phase = VoicePhase.Listening) }
-                                }
-                                var heardSpeech = false
-                                var lastVoiceAt = now()
-                                var wasPlaying = false
                                 while (isActive) {
-                                    val sample = asr.state.value
+                                    val sample = activeAsr.state.value
                                     check(sample.errorMessage == null) { sample.errorMessage.orEmpty() }
                                     check(sample.status != ASRStatus.Error) { "Speech recognition disconnected" }
-                                    val playing = isPlaying()
-                                    if (playing && !wasPlaying) gate.playbackStarted(now())
-                                    if (!playing && wasPlaying) gate.playbackStopped()
-                                    wasPlaying = playing
-                                    // ASR amplitudes are log-normalized (-60..0 dB), not linear PCM RMS.
-                                    val voiced = (sample.amplitudes.lastOrNull() ?: 0f) >= if (playing) 0.62f else 0.45f
-                                    if (voiced) lastVoiceAt = now()
                                     mutableState.update { it.copy(transcript = sample.transcript) }
-                                    val decision = gate.sample(
-                                        now(),
-                                        voiced,
-                                        sample.transcript,
-                                        state.value.muted,
-                                        playing
-                                    )
-                                    if (gate.speechEstablished(now())) heardSpeech = true
-                                    if (decision.interrupt) channel.send(Event.Interrupt)
-                                    val localEnd = !serverVad && heardSpeech && !playing &&
-                                        (decision.finish || (sample.transcript.isBlank() && now() - lastVoiceAt >= 700))
-                                    val forced = manualEnd == epoch
-                                    if ((!playing && serverVad && sample.voiceTurn.speechEnded) || localEnd || forced) {
-                                        mutableState.update { it.copy(phase = VoicePhase.Transcribing) }
-                                        val text = if (forced) {
-                                            asr.stop()
-                                            withTimeout(30_000) {
-                                                asr.state.first {
-                                                    check(it.errorMessage == null) { it.errorMessage.orEmpty() }
-                                                    it.status == ASRStatus.Idle || it.voiceTurn.isComplete
-                                                }
-                                            }.let { it.voiceTurn.finalText ?: it.transcript }
-                                        } else if (serverVad) {
-                                            asr.pauseCapture()
-                                            withTimeout(15_000) { asr.state.first { it.voiceTurn.isComplete } }
-                                                .voiceTurn.finalText.orEmpty()
-                                        } else {
-                                            // HTTP recognizers publish their first text only AFTER stop.
-                                            asr.stop()
-                                            withTimeout(30_000) {
-                                                asr.state.first {
-                                                    check(it.errorMessage == null) { it.errorMessage.orEmpty() }
-                                                    it.status == ASRStatus.Idle
-                                                }
-                                            }.transcript
+                                    // Server VAD and silence may produce text, but only release submits it.
+                                    if (manualEnd == epoch) {
+                                        activeAsr.stop()
+                                        val final = withTimeout(30_000) {
+                                            activeAsr.state.first {
+                                                check(it.errorMessage == null) { it.errorMessage.orEmpty() }
+                                                check(
+                                                    it.status != ASRStatus.Error
+                                                ) { "Speech recognition disconnected" }
+                                                it.status == ASRStatus.Idle
+                                            }
+                                        }
+                                        // The aggregate transcript includes all server-VAD segments of this hold.
+                                        val text = final.transcript.ifBlank {
+                                            if (serverVad) final.voiceTurn.finalText.orEmpty() else ""
                                         }
                                         channel.send(Event.Text(epoch, text.trim()))
                                         break
@@ -179,61 +178,68 @@ class VoiceCallController(
                             } catch (e: Exception) {
                                 channel.send(Event.CaptureFailed(epoch, e))
                             } finally {
-                                asr.dispose()
+                                asr?.dispose()
                                 if (recorder === asr) recorder = null
                             }
                         }
                     }
 
-                    fun play(text: String) {
+                    suspend fun play(text: String) {
+                        closeCapture()
+                        stopPlayback()
                         val epoch = ++playbackEpoch
-                        mutableState.update { it.copy(phase = VoicePhase.Speaking, response = text) }
+                        mutableState.update {
+                            it.copy(phase = VoicePhase.Speaking, response = text, idle = false, holding = false)
+                        }
                         playback = launch {
                             try {
                                 speak(text)
                                 channel.send(Event.Played(epoch))
                             } catch (e: CancellationException) {
                                 if (isActive) {
-                                    channel.send(
-                                        Event.Failed(IllegalStateException("Speech playback was interrupted", e))
-                                    )
+                                    channel.send(Event.PlaybackFailed(
+                                        epoch,
+                                        IllegalStateException("Speech playback was interrupted", e)
+                                    ))
                                 } else {
                                     throw e
                                 }
                             } catch (e: Exception) {
-                                channel.send(Event.Failed(e))
+                                channel.send(Event.PlaybackFailed(epoch, e))
                             }
                         }
-                        openCapture()
                     }
 
                     stopSpeaking()
-                    if (greeting.isNotBlank()) play(greeting) else openCapture()
+                    if (greeting.isNotBlank()) play(greeting) else enterIdle()
                     for (event in channel) {
                         when (event) {
                             is Event.Text -> {
                                 if (event.epoch != captureEpoch || state.value.muted) continue
                                 closeCapture()
-                                playbackEpoch++
-                                stopSpeaking()
-                                playback?.cancelAndJoin()
                                 if (event.text.codePointCount(0, event.text.length) < 2) {
-                                    openCapture()
+                                    enterIdle()
                                     continue
                                 }
-                                mutableState.update { it.copy(phase = VoicePhase.Waiting, transcript = event.text) }
+                                mutableState.update {
+                                    it.copy(
+                                        phase = VoicePhase.Waiting,
+                                        transcript = event.text,
+                                        idle = false,
+                                        holding = false
+                                    )
+                                }
                                 val pendingQuestion = question
                                 if (pendingQuestion != null) {
                                     question = null
                                     answerQuestion(pendingQuestion, event.text)
                                 } else {
+                                    replyPending = true
                                     val reply = enqueue(event.text)
                                     launch {
                                         try {
                                             channel.send(Event.Reply(reply.await()))
-                                        } catch (
-                                            e: CancellationException
-                                        ) {
+                                        } catch (e: CancellationException) {
                                             if (isActive) {
                                                 channel.send(
                                                     Event.Failed(IllegalStateException("Voice reply was cancelled", e))
@@ -248,53 +254,64 @@ class VoiceCallController(
                                 }
                             }
                             is Event.Reply -> {
+                                replyPending = false
                                 closeCapture()
-                                playback?.cancelAndJoin()
-                                if (!event.text.isNullOrBlank()) {
-                                    play(event.text)
-                                } else {
-                                    mutableState.update { it.copy(phase = VoicePhase.Listening) }
-                                    openCapture()
-                                }
+                                stopPlayback()
+                                if (!event.text.isNullOrBlank()) play(event.text) else enterIdle()
                             }
-                            is Event.Played -> if (event.epoch == playbackEpoch) {
-                                gate.playbackStopped()
-                                mutableState.update { it.copy(phase = VoicePhase.Listening) }
+                            is Event.Played -> if (event.epoch == playbackEpoch) enterIdle()
+                            Event.HoldStart -> {
+                                if (state.value.phase == VoicePhase.Speaking) {
+                                    stopPlayback()
+                                    enterIdle()
+                                }
+                                if (state.value.muted || !state.value.idle ||
+                                    (replyPending && question == null)) {
+                                    continue
+                                }
                                 openCapture()
                             }
-                            Event.Interrupt -> {
-                                if (state.value.phase == VoicePhase.Speaking && !state.value.muted) {
-                                    playbackEpoch++
-                                    stopSpeaking()
-                                    playback?.cancelAndJoin()
-                                    gate.playbackStopped()
-                                    mutableState.update { it.copy(phase = VoicePhase.Listening) }
-                                }
+                            Event.HoldEnd -> if (capture != null && state.value.holding && !state.value.muted) {
+                                mutableState.update { it.copy(phase = VoicePhase.Transcribing, holding = false) }
+                                manualEnd = captureEpoch
+                                recorder?.pauseCapture()
+                            }
+                            Event.HoldCancel -> if (capture != null) {
+                                closeCapture()
+                                enterIdle()
                             }
                             Event.CaptureChanged -> {
+                                val wasCapturing = capture != null
                                 closeCapture()
-                                if (state.value.phase != VoicePhase.Waiting || question != null) openCapture()
+                                if (wasCapturing) enterIdle()
                             }
-                            Event.Submit -> if (!state.value.muted) manualEnd = captureEpoch
                             is Event.Approval -> {
-                                mutableState.update { it.copy(awaitingApproval = event.blocked) }
+                                if (state.value.awaitingApproval == event.blocked &&
+                                    question == event.question) {
+                                    continue
+                                }
+                                mutableState.update { it.copy(awaitingApproval = event.blocked, holding = false) }
                                 closeCapture()
+                                stopPlayback()
                                 question = event.question
                                 if (event.blocked) {
-                                    stopSpeaking()
-                                    playback?.cancelAndJoin()
-                                    mutableState.update { it.copy(phase = VoicePhase.Waiting) }
-                                    if (question != null && question?.key != questionKey) {
-                                        questionKey = question?.key
-                                        play(checkNotNull(question).prompt)
+                                    if (question != null && question.key != questionKey) {
+                                        questionKey = question.key
+                                        play(question.prompt)
+                                    } else if (question != null) {
+                                        enterIdle()
+                                    } else {
+                                        mutableState.update { it.copy(phase = VoicePhase.Waiting, idle = false) }
                                     }
-                                } else if (state.value.phase != VoicePhase.Waiting) {
-                                    openCapture()
+                                } else if (replyPending) {
+                                    mutableState.update { it.copy(phase = VoicePhase.Waiting, idle = false) }
+                                } else {
+                                    enterIdle()
                                 }
                             }
+                            is Event.PlaybackFailed -> if (event.epoch == playbackEpoch) throw event.error
                             is Event.Failed -> throw event.error
-                            is Event.CaptureFailed -> if (event.epoch == captureEpoch &&
-                                !state.value.muted) {
+                            is Event.CaptureFailed -> if (event.epoch == captureEpoch && !state.value.muted) {
                                 throw event.error
                             }
                         }
@@ -303,7 +320,11 @@ class VoiceCallController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (generation == owner) mutableState.update { it.copy(phase = VoicePhase.Error, error = e.message) }
+                if (generation == owner) {
+                    mutableState.update {
+                        it.copy(phase = VoicePhase.Error, error = e.message, holding = false, idle = false)
+                    }
+                }
             } finally {
                 if (generation == owner) {
                     recorder?.dispose()
@@ -325,11 +346,14 @@ class VoiceCallController(
         events?.trySend(Event.CaptureChanged)
     }
 
-    fun interrupt() {
-        events?.trySend(Event.Interrupt)
+    fun holdStart() {
+        events?.trySend(Event.HoldStart)
     }
-    fun submit() {
-        events?.trySend(Event.Submit)
+    fun holdEnd() {
+        events?.trySend(Event.HoldEnd)
+    }
+    fun cancelHold() {
+        events?.trySend(Event.HoldCancel)
     }
     fun approval(blocked: Boolean, question: VoiceCallQuestion? = null) {
         events?.trySend(Event.Approval(blocked, question))

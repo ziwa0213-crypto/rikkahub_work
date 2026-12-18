@@ -1,6 +1,7 @@
 package me.rerere.ai.agent
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
@@ -8,6 +9,7 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
@@ -32,6 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AgentLoopTest {
     private val model = Model(modelId = "test-model")
     private val provider = FakeProvider()
@@ -40,8 +43,14 @@ class AgentLoopTest {
     @Test fun registeredToolsReachApiRequestsInBothGenerationModes() = runTest {
         for (stream in listOf(true, false)) {
             val provider = FakeProvider()
-            if (stream) provider.stream { text("answer"); finish() }
-            else provider.result(assistant(UIMessagePart.Text("answer")))
+            if (stream) {
+                provider.stream {
+                    text("answer")
+                    finish()
+                }
+            } else {
+                provider.result(assistant(UIMessagePart.Text("answer")))
+            }
             val tools = listOf(tool("lookup"))
             runToEnd(request(tools = tools, stream = stream).copy(provider = provider))
             assertEquals(tools, provider.requests.single().params.tools)
@@ -68,6 +77,209 @@ class AgentLoopTest {
         request: AgentRequest = request(),
         hooks: AgentHooks = this.hooks,
     ) = runAgent(request, hooks).toList()
+
+    @Test fun `parallel calls start together and publish in completion order without reordering parts`() = runTest {
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        val started = mutableListOf<String>()
+        val tools = listOf(
+            tool("first") {
+                started += "first"
+                first.await()
+                listOf(UIMessagePart.Text("first done"))
+            },
+            tool("second") {
+                started += "second"
+                second.await()
+                listOf(UIMessagePart.Text("second done"))
+            },
+        ).map { it.copy(runInParallel = { true }) }
+        val message = assistant(UIMessagePart.Tool("a", "first", "{}"), UIMessagePart.Tool("b", "second", "{}"))
+        val events = mutableListOf<AgentEvent>()
+        provider.stream {
+            text("done")
+            finish()
+        }
+        val job = launch { runAgent(request(messages = listOf(message), tools = tools), hooks).toList(events) }
+        runCurrent()
+        assertEquals(listOf("first", "second"), started)
+        second.complete(Unit)
+        runCurrent()
+        val partial = (events.last() as AgentEvent.MessageUpdated).message
+        assertFalse(partial.tool("a").isExecuted)
+        assertEquals("second done", partial.tool("b").outputText())
+        assertEquals(listOf("a", "b"), partial.getTools().map { it.toolCallId })
+        assertNotNull(partial.tool("a").startedAt)
+        assertNull(partial.tool("a").finishedAt)
+        first.complete(Unit)
+        job.join()
+        assertEquals("first done", events.finished().message.tool("a").outputText())
+        assertEquals(AgentFinishReason.Completed, events.finished().reason)
+    }
+
+    @Test fun `parallel ordinary failure leaves sibling running and records error output`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val tools = listOf(
+            tool("broken") {
+                started.await()
+                error("disk full")
+            },
+            tool("healthy") {
+                started.complete(Unit)
+                ok()
+            },
+        ).map { it.copy(runInParallel = { true }) }
+        val message = assistant(UIMessagePart.Tool("a", "broken", "{}"), UIMessagePart.Tool("b", "healthy", "{}"))
+        provider.stream {
+            text("done")
+            finish()
+        }
+        val result = runToEnd(request(messages = listOf(message), tools = tools)).finished()
+        assertTrue(result.message.tool("a").outputText().contains("disk full"))
+        assertEquals("ok", result.message.tool("b").outputText())
+        assertEquals(AgentFinishReason.Completed, result.reason)
+    }
+
+    @Test fun `sequential barrier waits for every preceding parallel call`() = runTest {
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        val order = mutableListOf<String>()
+        val tools = listOf(
+            tool("first") {
+                order += "first"
+                first.await()
+                ok()
+            }.copy(runInParallel = { true }),
+            tool("second") {
+                order += "second"
+                second.await()
+                ok()
+            }.copy(runInParallel = { true }),
+            tool("read") {
+                order += "read"
+                ok()
+            },
+            tool("last") {
+                order += "last"
+                ok()
+            }.copy(runInParallel = { true }),
+        )
+        val message = assistant(*tools.map { UIMessagePart.Tool(it.name, it.name, "{}") }.toTypedArray())
+        provider.stream {
+            text("done")
+            finish()
+        }
+        val job = launch { runToEnd(request(messages = listOf(message), tools = tools)) }
+        runCurrent()
+        assertEquals(listOf("first", "second"), order)
+        first.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("first", "second"), order)
+        second.complete(Unit)
+        job.join()
+        assertEquals(listOf("first", "second", "read", "last"), order)
+    }
+
+    @Test fun `default and background calls remain sequential even between eligible calls`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val order = mutableListOf<String>()
+        val shell = tool("shell") { args ->
+            val name = args.jsonObject["name"]!!.jsonPrimitive.content
+            order += name
+            if (name == "first") release.await()
+            ok()
+        }.copy(runInParallel = { it.jsonObject["background"]?.jsonPrimitive?.content != "true" })
+        val read = tool("read") {
+            order += "read"
+            ok()
+        }
+        val message = assistant(
+            UIMessagePart.Tool("a", "shell", """{"name":"first"}"""),
+            UIMessagePart.Tool("b", "shell", """{"name":"background","background":true}"""),
+            UIMessagePart.Tool("c", "read", "{}"),
+            UIMessagePart.Tool("d", "shell", """{"name":"last"}"""),
+        )
+        provider.stream {
+            text("done")
+            finish()
+        }
+        val job = launch { runToEnd(request(messages = listOf(message), tools = listOf(shell, read))) }
+        runCurrent()
+        assertEquals(listOf("first"), order)
+        release.complete(Unit)
+        job.join()
+        assertEquals(listOf("first", "background", "read", "last"), order)
+    }
+
+    @Test fun `cancelling parallel batch preserves published result and cancels unfinished sibling`() = runTest {
+        val finishFirst = CompletableDeferred<Unit>()
+        var siblingCancelled = false
+        val tools = listOf(
+            tool("first") {
+                finishFirst.await()
+                listOf(UIMessagePart.Text("kept"))
+            },
+            tool("second") {
+                try {
+                    awaitCancellation()
+                } finally {
+                    siblingCancelled = true
+                }
+            },
+        ).map { it.copy(runInParallel = { true }) }
+        val message = assistant(UIMessagePart.Tool("a", "first", "{}"), UIMessagePart.Tool("b", "second", "{}"))
+        val events = mutableListOf<AgentEvent>()
+        val job = launch { runAgent(request(messages = listOf(message), tools = tools), hooks).toList(events) }
+        runCurrent()
+        finishFirst.complete(Unit)
+        runCurrent()
+        job.cancelAndJoin()
+        val partial = (events.last() as AgentEvent.MessageUpdated).message
+        assertEquals("kept", partial.tool("a").outputText())
+        assertFalse(partial.tool("b").isExecuted)
+        assertTrue(siblingCancelled)
+        assertNotNull(partial.tool("a").finishedAt)
+        assertNull(partial.tool("b").finishedAt)
+    }
+
+    @Test fun `pending approval still holds entire parallel batch and approved calls then run together`() = runTest {
+        val started = mutableListOf<String>()
+        val bothStarted = CompletableDeferred<Unit>()
+        val tools = listOf("first", "second").map { name ->
+            tool(name, needsApproval = name == "first") {
+                started += name
+                if (started.size == 2) bothStarted.complete(Unit)
+                bothStarted.await()
+                ok()
+            }.copy(runInParallel = { true })
+        }
+        val message = assistant(UIMessagePart.Tool("a", "first", "{}"), UIMessagePart.Tool("b", "second", "{}"))
+        val waiting = runToEnd(request(messages = listOf(message), tools = tools)).finished()
+        assertEquals(AgentFinishReason.AwaitingApproval(setOf("a")), waiting.reason)
+        assertTrue(started.isEmpty())
+        provider.stream {
+            text("done")
+            finish()
+        }
+        val result = runToEnd(request(
+            messages = listOf(waiting.message.withApproval("a", ToolApprovalState.Approved)),
+            tools = tools
+        )).finished()
+        assertEquals(listOf("first", "second"), started)
+        assertTrue(result.message.getTools().all { it.isExecuted })
+    }
+
+    @Test fun `invalid parallel predicate falls back to ordinary error and does not break batch`() = runTest {
+        val shell = tool("shell").copy(runInParallel = { it.jsonObject["background"] == null })
+        val message = assistant(UIMessagePart.Tool("a", "shell", "{bad"), UIMessagePart.Tool("b", "shell", "{}"))
+        provider.stream {
+            text("done")
+            finish()
+        }
+        val result = runToEnd(request(messages = listOf(message), tools = listOf(shell))).finished()
+        assertTrue(result.message.tool("a").outputText().contains("Invalid tool arguments JSON"))
+        assertEquals("ok", result.message.tool("b").outputText())
+    }
 
     // 模拟会改内容的输出转换：给这一步新增的文本加后缀，之前步骤的文本不能被重复处理，也不能漏掉
     private val suffixHooks = object : AgentHooks by hooks {

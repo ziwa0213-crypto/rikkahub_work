@@ -3058,4 +3058,6 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="voice_call_list_secret_key">音色列表 Secret Key（SK）</string>
   <string name="voice_call_refresh_credentials">火山刷新音色需在 TTS 服务配置中填写 AK/SK，与语音合成 API Key 不同。</string>
   <string name="voice_call_refresh_failed">音色刷新失败，请检查服务凭证和网络。</string>
+  <string name="voice_call_idle_hint">按住下方按钮说话</string>
+  <string name="voice_call_hold_interrupt">按住打断</string>
 </resources>

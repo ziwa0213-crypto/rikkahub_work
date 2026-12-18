@@ -1,15 +1,18 @@
 package me.rerere.ai.agent
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.sum
-import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.provider.ProviderSetting
+import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.ui.StreamChunkHandler
 import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessage
@@ -175,16 +178,66 @@ internal class AgentLoop(
         return generated
     }
 
-    // 按调用顺序逐个执行，每执行完一个就更新一次，中途取消时已经执行的结果不会丢
+    // 默认顺序执行；连续的可并行调用一起运行，每个结果仍由原 Flow 协程立即写回。
     private suspend fun executeTools() {
         val tools = checkNotNull(message).getTools().filter { !it.isExecuted }
-        for (tool in tools) {
-            // 只给真正运行的工具计时；开始时先写一次，界面才能在执行中实时显示耗时
-            val runs = tool.approvalState == ToolApprovalState.Auto || tool.approvalState == ToolApprovalState.Approved
-            if (runs) updateTool(tool.toolCallId) { it.copy(startedAt = Clock.System.now(), finishedAt = null) }
-            val output = execute(tool)
-            updateTool(tool.toolCallId) {
-                it.copy(output = output, finishedAt = if (runs) Clock.System.now() else it.finishedAt)
+        var index = 0
+        while (index < tools.size) {
+            var end = index
+            while (end < tools.size && canRunInParallel(tools[end])) end++
+            if (end - index > 1) {
+                executeParallel(tools.subList(index, end))
+                index = end
+            } else {
+                executeOne(tools[index])
+                index++
+            }
+        }
+    }
+
+    private fun canRunInParallel(tool: UIMessagePart.Tool): Boolean = try {
+        findTool(tool.toolName)?.runInParallel?.invoke(
+            json.parseToJsonElement(tool.input.ifBlank { "{}" })
+        ) == true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+
+    private suspend fun executeOne(tool: UIMessagePart.Tool) {
+        // 只给真正运行的工具计时；开始时先写一次，界面才能在执行中实时显示耗时
+        val runs = tool.approvalState == ToolApprovalState.Auto || tool.approvalState == ToolApprovalState.Approved
+        if (runs) updateTool(tool.toolCallId) { it.copy(startedAt = Clock.System.now(), finishedAt = null) }
+        val output = execute(tool)
+        updateTool(tool.toolCallId) {
+            it.copy(output = output, finishedAt = if (runs) Clock.System.now() else it.finishedAt)
+        }
+    }
+
+    private suspend fun executeParallel(batch: List<UIMessagePart.Tool>) {
+        val runnable = batch.filter {
+            it.approvalState == ToolApprovalState.Auto || it.approvalState == ToolApprovalState.Approved
+        }.mapTo(HashSet()) { it.toolCallId }
+        batch.forEach { tool ->
+            if (tool.toolCallId in runnable) {
+                updateTool(tool.toolCallId) { it.copy(startedAt = Clock.System.now(), finishedAt = null) }
+            }
+        }
+        coroutineScope {
+            val results = Channel<Pair<String, List<UIMessagePart>>>(Channel.UNLIMITED)
+            try {
+                batch.forEach { tool ->
+                    launch { results.send(tool.toolCallId to execute(tool)) }
+                }
+                repeat(batch.size) {
+                    val (id, output) = results.receive()
+                    updateTool(id) {
+                        it.copy(output = output, finishedAt = if (id in runnable) Clock.System.now() else it.finishedAt)
+                    }
+                }
+            } finally {
+                results.close()
             }
         }
     }

@@ -1,10 +1,11 @@
 package me.rerere.workspace
 
+import me.rerere.workspace.rootfs.rootfsPath
 import java.io.File
 import java.nio.file.Files
-import me.rerere.workspace.rootfs.rootfsPath
 
 class RootfsPatcher {
+    @Synchronized
     fun patch(
         linuxDir: File,
         options: RootfsPatchOptions = RootfsPatchOptions(),

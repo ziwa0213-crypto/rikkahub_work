@@ -3056,4 +3056,6 @@ Modified: %2$s</string>
   <string name="voice_call_list_secret_key">Voice list Secret Key (SK)</string>
   <string name="voice_call_refresh_credentials">For Volcengine voice refresh, configure AK/SK in the TTS provider settings; these are separate from the synthesis API key.</string>
   <string name="voice_call_refresh_failed">Voice refresh failed. Check the provider credentials and network.</string>
+  <string name="voice_call_idle_hint">Hold the button below to talk</string>
+  <string name="voice_call_hold_interrupt">Hold to interrupt</string>
 </resources>

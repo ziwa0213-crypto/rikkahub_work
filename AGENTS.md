@@ -1,5 +1,13 @@
 # Repository Guidelines
 
+## 当前增量：通话按住说话与前台命令并行（2026-12-18）
+
+- 本批覆盖旧通话自动回听/自动打断口径。仅按住开启ASR，松开先停采集再等完整转写，服务端提前断句不自动发送；移出/取消不发送。进通话、开场白/回复播完、恢复静音均待机。播放中按下先递增代次、停TTS并等待退出，再录音；静音时仅停播，旧播放完成与失败均校验代次。
+- `VoiceCallState` 单独加idle/holding，不改输入框语音条/共享VoicePhase。普通审批停麦，ask_user播完问题等按住回答，沿用原answers和审批；挂断不取消已经排队的普通轮。静音立即释放采集，Mic01/MicOff01从依赖核实，54dp主题按钮，禁用为errorContainer；三语各新增2键，旧值不变，各3047键。
+- `Tool`末尾追加默认false的runInParallel，仅前台workspace_shell标记。AgentLoop只并行连续段，子协程只返回Channel结果，原Flow协程按完成顺序更新对应toolCallId；不跨顺序工具凑批，保留原整批审批、异常输出、取消及已发布结果。RootfsPatcher只加Synchronized和格式导入排序，函数体、Repository/ActivityGate/后台及原生进程逻辑不变。
+- 维护者版号、DB35、依赖/签名/身份图标/个人菜单、HEAD/index保持。只GitHub编译、JVM、格式和文档；不Play/Lint/assemble/APK/AAB/ZIP、提交/推送/tag、设备/真实模型或账号。
+- 最终verify-final.log：GitHub Debug/Release Kotlin、完整App/AI/Speech/Workspace JVM与SpotlessCheck全部通过，5分55秒、399任务（32执行/367未变）；296套件/2013项（2012过、1缺既有归档样本跳过），零失败。四个JVM任务均强制执行，1489份验证输入hash前后一致；2022开工快照中2002未变、20修改、1新增文档。过程格式快捷入口失败不当成功；最终证据、JUnit及隔离往返验证的正反补丁见artifacts/220-ptt-parallel-20261218/，实现与真机待验见docs/220-ptt-parallel-20261218.md。
+
 ## 当前增量：220修复、IM全模式与F024第四期（2026-12-15）
 
 - 本批优先于219旧口径：非脉搏原文批次8轮；角色/群组超8000码点不整批拒绝，保留原文并用conversation_read同时带offset/char_offset续读；预算不足不越水位。候选100条、水位旧者优先、内存分页回绕；禁止抬到会话updateAt。脉搏旧7天/50候选路径不变。

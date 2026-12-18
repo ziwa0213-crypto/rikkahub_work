@@ -3057,4 +3057,6 @@
   <string name="voice_call_list_secret_key">音色列表 Secret Key（SK）</string>
   <string name="voice_call_refresh_credentials">火山重新整理音色需在 TTS 服務設定中填寫 AK/SK，與語音合成 API Key 不同。</string>
   <string name="voice_call_refresh_failed">音色重新整理失敗，請檢查服務憑證與網路。</string>
+  <string name="voice_call_idle_hint">按住下方按鈕說話</string>
+  <string name="voice_call_hold_interrupt">按住打斷</string>
 </resources>

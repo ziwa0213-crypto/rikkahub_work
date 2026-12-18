@@ -9,6 +9,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import me.rerere.rikkahub.data.ai.tools.createWorkspaceTools
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.db.dao.WorkspaceDAO
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
@@ -68,6 +71,22 @@ class WorkspaceBasicTest {
             File(manager.linuxDir(workspace.root), "bin/sh").writeText("shell fixture")
             dao.upsert(ready)
             return ready
+        }
+    }
+
+    @Test fun `only foreground shell tools opt into parallel execution`() = runBlocking {
+        val fixture = Fixture()
+        val workspace = fixture.ready()
+        val tools = createWorkspaceTools(workspace.id, fixture.repository)
+        val foreground = buildJsonObject { put("command", "echo test") }
+        val background = buildJsonObject { put("command", "echo test"); put("run_in_background", true) }
+        val explicitForeground = buildJsonObject { put("run_in_background", false) }
+        val shell = tools.single { it.name == "workspace_shell" }
+        assertTrue(shell.runInParallel(foreground))
+        assertTrue(shell.runInParallel(explicitForeground))
+        assertFalse(shell.runInParallel(background))
+        tools.filterNot { it.name == "workspace_shell" }.forEach {
+            assertFalse("${it.name} must remain sequential", it.runInParallel(foreground))
         }
     }
 

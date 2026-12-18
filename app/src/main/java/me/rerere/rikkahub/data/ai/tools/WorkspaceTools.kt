@@ -219,11 +219,16 @@ private fun createShellTool(
     shizukuSession: (suspend () -> ShizukuExecSession?)? = null,
 ) = Tool(
     name = "workspace_shell",
+    runInParallel = { args ->
+        runCatching { args.jsonObject.string("run_in_background")?.toBooleanStrictOrNull() != true }
+            .getOrDefault(true)
+    },
     description = buildString {
         append(
             "Run a shell command in the assistant's bound workspace Rootfs. The workspace files area is mounted at ${layout.workspaceDir}. "
         )
         append("Use cwd for a path relative to the workspace files root. ")
+        append("Consecutive foreground calls in the same batch run in parallel; keep dependent operations in one command. ")
         if (!defaultCwd.isNullOrBlank()) {
             append("Defaults to '$defaultCwd'. ")
         }

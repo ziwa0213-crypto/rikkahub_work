@@ -3,17 +3,17 @@ package me.rerere.rikkahub.ui.pages.chat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -23,9 +23,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Character
@@ -33,6 +30,8 @@ import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Menu03
+import me.rerere.hugeicons.stroke.Mic01
+import me.rerere.hugeicons.stroke.MicOff01
 import me.rerere.hugeicons.stroke.Settings03
 
 @Composable
@@ -45,7 +44,6 @@ internal fun VoiceCallOverlay(
     approvalContent: @Composable () -> Unit,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
-    val currentState by rememberUpdatedState(state)
     val amp by amplitude.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
     val breathing = rememberInfiniteTransition(label = "callBreathing")
@@ -62,7 +60,13 @@ internal fun VoiceCallOverlay(
     BackHandler { controller.stop() }
     Box(Modifier.fillMaxSize().background(colors.background).pointerInput(controller) {
         // The full-screen layer owns empty-space touches too; they must not reach chat input below it.
-        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+        awaitEachGesture {
+            awaitFirstDown().consume()
+            do {
+                val event = awaitPointerEvent()
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+        }
     }) {
         AssistantBackground(assistant, Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
@@ -78,7 +82,8 @@ internal fun VoiceCallOverlay(
             Spacer(Modifier.weight(0.5f))
             Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
                 val haloScale = if (state.phase == VoicePhase.Speaking) 1f + amp * 0.16f else breath
-                if (state.phase in listOf(VoicePhase.Listening, VoicePhase.Speaking) && !state.muted) {
+                if (state.phase == VoicePhase.Speaking ||
+                    (state.phase == VoicePhase.Listening && !state.idle && !state.muted)) {
                     Box(Modifier.size(232.dp).graphicsLayer { scaleX = haloScale; scaleY = haloScale }
                         .background(colors.primary.copy(alpha = 0.12f), CircleShape))
                 }
@@ -99,9 +104,11 @@ internal fun VoiceCallOverlay(
             Text(character.name, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(12.dp))
             Text(state.error ?: stringResource(when {
-                state.awaitingApproval -> R.string.voice_call_approval
                 state.muted -> R.string.voice_call_muted
+                state.holding -> R.string.voice_call_listening
                 state.phase == VoicePhase.Speaking -> R.string.voice_call_speaking
+                state.idle -> R.string.voice_call_idle_hint
+                state.awaitingApproval -> R.string.voice_call_approval
                 state.phase == VoicePhase.Waiting -> R.string.voice_call_thinking
                 state.phase == VoicePhase.Connecting -> R.string.chat_page_voice_connecting
                 state.phase == VoicePhase.Transcribing -> R.string.chat_page_voice_transcribing
@@ -117,39 +124,39 @@ internal fun VoiceCallOverlay(
             }
             Spacer(Modifier.height(24.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                var held by remember { mutableStateOf(false) }
                 val label = stringResource(when {
-                    state.phase == VoicePhase.Speaking -> R.string.voice_call_interrupt
-                    held -> R.string.voice_call_release
-                    !state.muted && state.phase == VoicePhase.Listening -> R.string.voice_call_cancel
+                    state.phase == VoicePhase.Speaking -> R.string.voice_call_hold_interrupt
+                    state.holding -> R.string.voice_call_release
                     else -> R.string.voice_call_hold
                 })
                 Surface(color = colors.primaryContainer, shape = CircleShape,
                     modifier = Modifier.weight(1f).semantics { contentDescription = label }
                         .pointerInput(controller) {
-                            detectTapGestures(onPress = {
-                                if (currentState.phase != VoicePhase.Speaking) coroutineScope {
-                                    val timer = launch { delay(180); held = true; controller.setMuted(false) }
-                                    val released = tryAwaitRelease()
-                                    timer.cancel()
-                                    if (held && released) controller.submit()
-                                    else if (released) controller.setMuted(!currentState.muted)
-                                    held = false
-                                } else if (tryAwaitRelease()) controller.interrupt()
-                            })
+                            awaitEachGesture {
+                                awaitFirstDown().consume()
+                                controller.holdStart()
+                                var released = false
+                                try {
+                                    val up = waitForUpOrCancellation()
+                                    if (up != null) {
+                                        up.consume()
+                                        released = true
+                                        controller.holdEnd()
+                                    }
+                                } finally {
+                                    if (!released) controller.cancelHold()
+                                }
+                            }
                         }) { Text(label, Modifier.padding(20.dp), textAlign = TextAlign.Center) }
                 val micDescription = stringResource(if (state.muted) R.string.voice_call_unmute else R.string.voice_call_mute)
                 FilledTonalIconButton(onClick = { controller.setMuted(!state.muted) }, modifier = Modifier.size(54.dp)
-                    .semantics { contentDescription = micDescription }) {
-                    Canvas(Modifier.size(24.dp)) {
-                        drawRoundRect(colors.onSecondaryContainer, topLeft = Offset(size.width * .38f, 0f),
-                            size = androidx.compose.ui.geometry.Size(size.width * .24f, size.height * .6f),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width * .12f))
-                        drawLine(colors.onSecondaryContainer, Offset(size.width * .5f, size.height * .6f),
-                            Offset(size.width * .5f, size.height), strokeWidth = 2.dp.toPx())
-                        if (state.muted) drawLine(colors.onSecondaryContainer, Offset.Zero,
-                            Offset(size.width, size.height), strokeWidth = 2.dp.toPx())
-                    }
+                    .semantics { contentDescription = micDescription },
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = if (state.muted) colors.errorContainer else colors.secondaryContainer,
+                        contentColor = if (state.muted) colors.onErrorContainer else colors.onSecondaryContainer,
+                    )) {
+                    Icon(if (state.muted) HugeIcons.MicOff01 else HugeIcons.Mic01,
+                        contentDescription = null, modifier = Modifier.size(24.dp))
                 }
                 val hangup = stringResource(R.string.voice_call_hangup)
                 FilledIconButton(onClick = controller::stop,

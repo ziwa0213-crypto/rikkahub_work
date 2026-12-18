@@ -18,30 +18,17 @@ internal class VoiceCallSpeechGate {
     private var silentSince: Long? = null
     private var textChangedAt = 0L
     private var previousText = ""
-    private var playbackStartedAt: Long? = null
-    private var protectContinuousSpeech = false
-
-    fun playbackStarted(now: Long) {
-        playbackStartedAt = now
-        protectContinuousSpeech = voiceSince != null
-    }
-
-    fun playbackStopped() {
-        playbackStartedAt = null
-        protectContinuousSpeech = false
-    }
 
     fun reset() {
         voiceSince = null
         silentSince = null
         previousText = ""
         textChangedAt = 0
-        playbackStopped()
     }
 
-    data class Decision(val interrupt: Boolean = false, val finish: Boolean = false)
+    data class Decision(val finish: Boolean = false)
 
-    fun sample(now: Long, voiced: Boolean, text: String, muted: Boolean, playing: Boolean): Decision {
+    fun sample(now: Long, voiced: Boolean, text: String, muted: Boolean): Decision {
         if (muted) {
             reset()
             return Decision()
@@ -56,14 +43,10 @@ internal class VoiceCallSpeechGate {
         } else {
             voiceSince = null
             if (silentSince == null) silentSince = now
-            protectContinuousSpeech = false
         }
-        val elapsed = playbackStartedAt?.let { now - it } ?: Long.MAX_VALUE
-        val protected = elapsed < 200 || (protectContinuousSpeech && elapsed < 800)
-        val interrupt = playing && !protected && voiceSince?.let { now - it >= 320 } == true
-        val finish = !playing && text.trim().codePointCount(0, text.trim().length) >= 2 &&
+        val finish = text.trim().codePointCount(0, text.trim().length) >= 2 &&
             silentSince?.let { now - it >= 700 } == true && now - textChangedAt >= 300
-        return Decision(interrupt, finish)
+        return Decision(finish)
     }
 
     fun speechEstablished(now: Long): Boolean = voiceSince?.let { now - it >= 120 } == true
