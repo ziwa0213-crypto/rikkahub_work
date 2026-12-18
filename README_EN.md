@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 
 > ✅ **Latest build and download: [Releases](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest)**.
 > ⚠️ **Back up before upgrading**: the database only moves forward, and this fork changed its signing key at one point, so earlier builds cannot be updated in place. See "Install and upgrade" below.
-> ⚠️ **Back up before upgrading.** The database is **34** and only moves forward. See "Install & Upgrade" below.
+> ⚠️ **Back up before upgrading.** The database is **35** and only moves forward. See "Install & Upgrade" below.
 
 <div align="center">
   <img src="docs/img/chat.png" alt="Chat" width="150" />
@@ -68,6 +68,7 @@ Characters are a separate mode and do not occupy the assistant list. Cards, pers
 - **Macros and regex** — SillyTavern macros and ST regex, with character-level and global scripts
 - **Memory is file-based**; the character page keeps two tabs, Memory and Settings, and earlier itemized memory is merged into `/memory.md`
 - **Self-reinforcement** — when a character notices a style correction ("too fake", "don't use that word"), it records a style rule on its own; you can also distill rules from a stretch of dialogue, then accept, edit or reject each one, with rollback to the previous version
+- **Voice calls (experimental)** — after enabling it in Settings → Experimental features, the plus menu of a character conversation shows "Voice call" (between the workspace and working directory entries). Full-screen call: hold to talk, release to send, TTS playback returns to idle when done; holding during playback interrupts it and starts recording; the mute button really stops the microphone. Each character can have its own voice, speed and greeting; 53 built-in voices, with online voice-list refresh for Volcengine and ElevenLabs. Messages stay in the current conversation like typed ones, and tool approvals still pop up
 - Against the usual "assistant voice" in role-play — lines like *"I've got you"* or *"Let me be clear first"* that perform a helpful assistant instead of a character, along with web-novel phrasing such as *"a low, husky voice"* or *"deep, dark eyes"* — several layers are applied: prompt, example dialogue, depth injection, and regex cleanup
 
 ### 03 Groups — several AIs working together
@@ -132,6 +133,9 @@ Memory is **read-only across modes**: nobody writes into another mode's bucket.
 
 Not tied to one mode, but used by all of them:
 
+- **IM mode (optional layout)** — when turned on in Settings, the Work home becomes a conversation list plus a profile page, with conversations laid out like a chat app; the profile page or a long-press on the home avatar switches between Work / Characters / Groups / Pulse across all four modes, each listing only its own conversations. Turning it off goes back to the classic layout
+- **Dreaming (memory consolidation)** — after context compression, the unprocessed original text between the last progress point and the compression point is consolidated automatically; a new "chronicle" file type (index + outline, read section by section) records the details, after inventorying people, places, events and agreements; group chats are consolidated too
+- **Workspace command lock** — reads, writes and commands inside one workspace run in parallel; deleting a workspace or installing a rootfs waits for that workspace to go idle (up to 30 seconds, then tells you to stop the command first)
 - **Memory** — groups, per-item migration, two-way import between chat and group chat; copy by default, with a warning before moving shared memory
 - **Tool approval** — four tiers: L0 read-only, L1 self-management, L2 create, L3 rewrite. The mode layer can only raise risk, never lower it, so a tool's own safety declarations are never weakened
 - **Attachments** — images go through multimodal input (Google keeps native video input); videos, archives and other binaries go through workspace uploads capped at 2 GiB per file, with the draft kept if no workspace is bound; historical videos from other providers are replaced by a text placeholder only in the request copy, never in the stored message
@@ -152,8 +156,8 @@ Characters is a permanent mode. The remaining phases of F024:
 
 - **Phase 2.5 — self-reinforcement** — already implemented: the `character_style_note` tool, distilling candidates from a conversation, accepting / editing / rejecting each one, and rollback to the previous snapshot;
 - **Phase 3 — real-time awareness** — companion sensing and proactive outreach, released;
-- **Phase 4 — phone calls** — real-time voice, design finalised;
-- **Phase 5 — runtime and divination** — three SillyTavern runtimes, divination and speech.
+- **Phase 4 — phone calls** — real-time voice, released (experimental, off by default);
+- **Phase 5 — runtime and divination** — three SillyTavern runtimes, divination and speech (to do).
 
 
 ## ⚠️ Known Limitations
@@ -165,7 +169,8 @@ Characters is a permanent mode. The remaining phases of F024:
 | Liquid glass needs Android 13+ | Older devices get blurred glass silently; the minimum SDK is not raised |
 | Character memory is file-based | The character page keeps two tabs, Memory and Settings; earlier itemized memory is merged into `/memory.md` and maintained as a file afterwards |
 | Workspace HTML preview does not map sibling assets | HTML and SVG render, but images, CSS and JS next to the file are not picked up; run a local server in the workspace for a full page |
-| The database only moves forward | It is 34 now; installing any older build cannot read it — clearing data is the only way back |
+| Voice calls are experimental | Off by default; enable it in Settings → Experimental features. There is no real AEC (echo cancellation) on speakerphone, so the echo may be recognised as speech — but it never auto-interrupts; recording only starts while the button is held |
+| The database only moves forward | It is 35 now; installing any older build cannot read it — clearing data is the only way back |
 
 ## 📥 Install & Upgrade
 
@@ -178,7 +183,7 @@ Download the APK from **Releases**.
 - Three builds: `arm64-v8a`, `x86_64` and `universal`; most phones want `arm64-v8a`. The APK is about 16 MB (`universal` about 19 MB)
 
 > [!WARNING]
-> **The database only moves forward.** It is currently at **34**. Any older build will fail to start because of a Room downgrade — the only way back is clearing data.
+> **The database only moves forward.** It is currently at **35**. Any older build will fail to start because of a Room downgrade — the only way back is clearing data.
 > **Make a full backup first** in Settings → Backup (tick "include database") and keep a copy of the current APK. Settings, conversations and API keys live in the app's private directory and are lost on uninstall.
 
 ## 🧭 Versions and packages
@@ -189,7 +194,7 @@ Download the APK from **Releases**.
 | Debug package | `me.rerere.rikkahub.debug` |
 | Version scheme | `{upstream}-work.{n}` |
 | Latest build | See [Releases](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest) |
-| Database | 34 (forward only) |
+| Database | 35 (forward only) |
 | License | AGPL-3.0 |
 
 > Development history, current stage and defect analyses: [DEVELOPMENT.md](./DEVELOPMENT.md).
