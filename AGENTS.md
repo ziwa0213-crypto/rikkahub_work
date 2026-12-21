@@ -1,5 +1,13 @@
 # Repository Guidelines
 
+## 当前增量：DeepSeek 内置工具统计、展示与通话头像（2026-12-21）
+
+- 只对 `DEEPSEEK_CHAT_COMPLETIONS` 的 ServerTool 停用单条上下文读数，usage 和 lastUsage 均保留。会话回溯至最后检查点后的可信助手请求，加之后的顶层正文。检查点前生成、压缩后保留的旧回复不能作为基数。群组跳过这类服务端用量，保留原 prompt + cached 及正文回退。中途/结束阈值和后台预算保持。
+- 消息底部和详情不显示不可信上下文，单次请求与旧消息仍可查看实际用量。三语仅加 chat_message_usage_context_server_tool，各 3048 键。仅在思考步骤与进行中摘要把 deepseek_web_search / deepseek_read_url 显示为 ds_search_web / ds_scrape_web。来源可显示摘要，page 不加摘要，无内容无空框。请求、签名、通用搜索保持。
+- 通话默认头像去掉首字和额外底色，统一 UIAvatar。下方名字、220dp、待机呼吸、232dp 光晕条件、思考和振幅动画保持，通话控制器不改。
+- GitHub Debug/Release Kotlin、13 模块 JVM 和 SpotlessCheck 通过。最终 348 套件 2313 项，2311 通过、2 缺外部样本跳过，新增 18 项全过。1492 份验证输入哈希一致。版号、DB35、身份签名、依赖、个人菜单、HEAD/index 保持。不 Play/Lint/assemble/出包、不提交/推送/tag、不操作设备或真实账号。
+- 说明和待验清单见 `docs/deepseek-context-and-call-20261221.md`。本机证据 `artifacts/ds-usage-call-20261221/`，以 verify-complete-02.log 和 junit-summary.json 为准。
+
 ## 当前增量：通话按住说话与前台命令并行（2026-12-18）
 
 - 本批覆盖旧通话自动回听/自动打断口径。仅按住开启ASR，松开先停采集再等完整转写，服务端提前断句不自动发送；移出/取消不发送。进通话、开场白/回复播完、恢复静音均待机。播放中按下先递增代次、停TTS并等待退出，再录音；静音时仅停播，旧播放完成与失败均校验代次。

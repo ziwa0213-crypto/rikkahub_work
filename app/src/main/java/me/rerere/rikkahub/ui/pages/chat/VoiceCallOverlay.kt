@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -26,7 +25,6 @@ import kotlinx.coroutines.flow.StateFlow
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Character
-import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Menu03
@@ -90,14 +88,8 @@ internal fun VoiceCallOverlay(
                 val avatarModifier = Modifier.size(220.dp).graphicsLayer {
                         scaleX = scale; scaleY = scale
                         translationY = if (state.phase == VoicePhase.Speaking) -amp * 6.dp.toPx() else 0f
-                    }.clip(CircleShape).background(Brush.linearGradient(listOf(colors.primaryContainer,
-                        colors.secondaryContainer, colors.tertiaryContainer)))
-                if (character.avatar == Avatar.Dummy) {
-                    Box(avatarModifier, contentAlignment = Alignment.Center) {
-                        Text(character.name.take(1), style = MaterialTheme.typography.displayLarge,
-                            color = colors.onPrimaryContainer)
-                    }
-                } else UIAvatar(name = character.name, value = character.avatar, shape = CircleShape,
+                    }.clip(CircleShape)
+                UIAvatar(name = character.name, value = character.avatar, shape = CircleShape,
                     modifier = avatarModifier)
             }
             Spacer(Modifier.height(20.dp))

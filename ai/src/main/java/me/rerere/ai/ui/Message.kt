@@ -107,8 +107,16 @@ data class UIMessage(
      */
     fun lastRequestUsage(): TokenUsage? = lastUsage ?: usage
 
-    /** 最后一次请求结束时的上下文占用（prompt + completion） */
-    fun contextTokens(): Int? = lastRequestUsage()?.let { it.promptTokens + it.completionTokens }
+    fun usesDeepSeekServerTools(): Boolean = parts.any { part ->
+        part is UIMessagePart.ServerTool &&
+            part.metadataAs<ServerToolMetadata>()?.protocol == ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS
+    }
+
+    /** DeepSeek 内置工具的计费用量累计了服务端多步推理和临时结果，不能表示下一轮的上下文。 */
+    fun contextTokens(): Int? {
+        if (usesDeepSeekServerTools()) return null
+        return lastRequestUsage()?.let { it.promptTokens + it.completionTokens }
+    }
 
     /**
      * 用快照还原出一个只用于展示名称和图标的 [Model]

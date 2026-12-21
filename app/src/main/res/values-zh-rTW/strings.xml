@@ -3059,4 +3059,5 @@
   <string name="voice_call_refresh_failed">音色重新整理失敗，請檢查服務憑證與網路。</string>
   <string name="voice_call_idle_hint">按住下方按鈕說話</string>
   <string name="voice_call_hold_interrupt">按住打斷</string>
+  <string name="chat_message_usage_context_server_tool">該回覆使用了內建搜尋/抓取，用量含伺服器多步推理，不計作上下文佔用</string>
 </resources>

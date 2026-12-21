@@ -161,9 +161,15 @@ data class MessageNode(
  */
 fun Conversation.lastContextTokens(): Int? {
     val messages = currentMessages
-    val message = messages.lastOrNull { it.role == MessageRole.ASSISTANT } ?: return null
-    val checkpoint = messages.lastOrNull { it.isContextCheckpoint }
+    val replyIndex = messages.indexOfLast { it.role == MessageRole.ASSISTANT }
+    val message = messages.getOrNull(replyIndex) ?: return null
+    val checkpointIndex = messages.indexOfLast { it.isContextCheckpoint }
+    val checkpoint = messages.getOrNull(checkpointIndex)
     if (checkpoint != null && checkpoint.createdAt > message.createdAt) return null
+    if (message.usesDeepSeekServerTools()) {
+        if (checkpointIndex > replyIndex) return null
+        return messages.estimatedContextAfterServerTools(checkpointIndex, replyIndex)
+    }
     return message.contextTokens()
 }
 

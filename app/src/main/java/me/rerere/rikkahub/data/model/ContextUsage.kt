@@ -17,6 +17,31 @@ internal fun heuristicTokens(text: String): Int {
     return ceil(cjk * 1.5 + (text.length - cjk) / 4.0).toInt()
 }
 
+private fun UIMessage.textTokens(): Long = parts.sumOf { part ->
+    if (part is UIMessagePart.Text) heuristicTokens(part.text).toLong() else 0L
+}
+
+/** 从末尾回溯到最近一次可信请求，只估算此后新增的正文，不计入思考和工具结果。 */
+internal fun List<UIMessage>.estimatedContextAfterServerTools(checkpointIndex: Int, replyIndex: Int): Int {
+    val checkpoint = getOrNull(checkpointIndex)
+    var total = 0L
+    for (i in lastIndex downTo checkpointIndex + 1) {
+        val message = this[i]
+        // 压缩会把检查点插到保留的近期消息之前，这些旧回复的用量仍属于压缩前。
+        if (i < replyIndex && message.role == MessageRole.ASSISTANT &&
+            (checkpoint == null || message.createdAt >= checkpoint.createdAt)
+        ) {
+            val base = message.contextTokens()
+            if (base != null) {
+                total += base
+                break
+            }
+        }
+        total += message.textTokens()
+    }
+    return total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+}
+
 internal fun List<UIMessage>.estimateContextTokens(): Int {
     if (indexOfLast { it.isContextCheckpoint } > 0) {
         return limitContext(0).estimateContextTokens()
@@ -25,23 +50,32 @@ internal fun List<UIMessage>.estimateContextTokens(): Int {
     // Those usage records describe the pre-compression context and must not be reused.
     val boundary = firstOrNull()?.createdAt
     asReversed().firstNotNullOfOrNull { message ->
-        message.usage?.takeIf { message.role == MessageRole.ASSISTANT &&
-            (boundary == null || message.createdAt >= boundary) && (it.promptTokens > 0 || it.cachedTokens > 0) }
-    }?.let { return (it.promptTokens.coerceAtLeast(0).toLong() + it.cachedTokens.coerceAtLeast(0)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
-    return sumOf { message -> message.parts.filterIsInstance<UIMessagePart.Text>().sumOf { heuristicTokens(it.text).toLong() } }
-        .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        message.usage?.takeIf {
+            message.role == MessageRole.ASSISTANT && !message.usesDeepSeekServerTools() &&
+                (boundary == null || message.createdAt >= boundary) && (it.promptTokens > 0 || it.cachedTokens > 0)
+        }
+    }?.let {
+        val total = it.promptTokens.coerceAtLeast(0).toLong() + it.cachedTokens.coerceAtLeast(0)
+        return total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+    return sumOf { it.textTokens() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
 
 internal data class TieredCompressContent(val primary: String, val others: String)
 
-private fun String.headAndTail(limit: Int): String = if (length <= limit) this else {
+private fun String.headAndTail(limit: Int): String = if (length <= limit) {
+    this
+} else {
     val size = limit.coerceAtLeast(1)
     take(size / 2) + "…" + takeLast((size - 1) / 2)
 }
 
 internal fun buildTieredCompressContent(
-    messages: List<UIMessage>, deputyMemberId: Uuid?, ownerLabel: String,
-    primaryMaxLength: Int = 4000, otherPerMemberMaxLength: Int = 300,
+    messages: List<UIMessage>,
+    deputyMemberId: Uuid?,
+    ownerLabel: String,
+    primaryMaxLength: Int = 4000,
+    otherPerMemberMaxLength: Int = 300,
 ): TieredCompressContent {
     fun UIMessage.sender() = annotations.filterIsInstance<UIMessageAnnotation.GroupSender>().firstOrNull()
     val (primary, others) = messages.partition {
@@ -49,7 +83,11 @@ internal fun buildTieredCompressContent(
     }
     return TieredCompressContent(
         primary.joinToString("\n") { message ->
-            val name = if (message.role == MessageRole.USER) ownerLabel else message.sender()?.memberName ?: message.role.name
+            val name = if (message.role == MessageRole.USER) {
+                ownerLabel
+            } else {
+                message.sender()?.memberName ?: message.role.name
+            }
             "[$name]: ${message.toText().headAndTail(primaryMaxLength)}"
         },
         others.groupBy { it.sender()?.memberName ?: it.role.name }.entries.joinToString("\n") { (name, history) ->

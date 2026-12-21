@@ -3060,4 +3060,5 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="voice_call_refresh_failed">音色刷新失败，请检查服务凭证和网络。</string>
   <string name="voice_call_idle_hint">按住下方按钮说话</string>
   <string name="voice_call_hold_interrupt">按住打断</string>
+  <string name="chat_message_usage_context_server_tool">该回复使用了内置搜索/抓取，用量含服务端多步推理，不计作上下文占用</string>
 </resources>

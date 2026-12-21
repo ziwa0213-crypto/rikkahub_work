@@ -109,7 +109,7 @@ fun ThinkingStepsSummary(
             }
 
             is ThinkingStep.ServerToolStep -> SummaryText(
-                text = stringResource(R.string.chat_message_tool_call_generic, step.tool.toolName),
+                text = stringResource(R.string.chat_message_tool_call_generic, step.tool.localToolName()),
                 loading = true,
             )
 

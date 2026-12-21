@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.components.message
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -50,6 +51,7 @@ import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.ServerToolStatus
 import me.rerere.common.http.jsonArrayOrNull
 import me.rerere.common.http.jsonObjectOrNull
+import me.rerere.common.http.stringOrNull
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.BubbleChatQuestion
@@ -76,15 +78,59 @@ import me.rerere.rikkahub.ui.components.ui.stepLabelTextStyle
 import me.rerere.rikkahub.ui.modifier.shimmer
 import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.ui.components.DotLoading
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.DurationUnit
 
+/** 只在思考步骤中使用别名，消息和回传的工具名保持原值。 */
+internal fun UIMessagePart.ServerTool.localToolName(): String = when (toolName) {
+    "deepseek_web_search" -> "ds_search_web"
+    "deepseek_read_url" -> "ds_scrape_web"
+    else -> toolName
+}
+
+internal data class DeepSeekSource(val title: String, val url: String, val snippet: String?) {
+    val canOpen: Boolean
+        get() = (url.startsWith("https://", true) || url.startsWith("http://", true)) && url.toHttpUrlOrNull() != null
+}
+
+internal data class DeepSeekToolContent(val sources: List<DeepSeekSource>, val error: String?)
+
+internal fun UIMessagePart.ServerTool.deepSeekContent(): DeepSeekToolContent? {
+    if (localToolName() == toolName) return null
+    val result = output?.jsonObjectOrNull ?: return null
+
+    fun JsonObject.source(includeSnippet: Boolean): DeepSeekSource? {
+        val url = stringOrNull("url").orEmpty().trim()
+        val title = stringOrNull("title").orEmpty().trim().ifBlank { url }
+        val snippet = if (includeSnippet) stringOrNull("snippet")?.trim()?.takeIf { it.isNotEmpty() } else null
+        if (title.isBlank() && snippet == null) return null
+        return DeepSeekSource(title, url, snippet)
+    }
+
+    val sources = buildList {
+        result["sources"]?.jsonArrayOrNull?.forEach { entry ->
+            entry.jsonObjectOrNull?.source(includeSnippet = true)?.let { add(it) }
+        }
+        result["page"]?.jsonObjectOrNull?.source(includeSnippet = false)?.let { add(it) }
+    }
+    val error = when (val value = result["error"]) {
+        null, JsonNull -> null
+        is JsonPrimitive -> value.content.takeIf { it.isNotBlank() }
+        else -> value.toString()
+    }
+    if (sources.isEmpty() && error == null) return null
+    return DeepSeekToolContent(sources, error)
+}
+
 @Composable
 fun ChainOfThoughtScope.ChatMessageServerToolStep(tool: UIMessagePart.ServerTool) {
     val loading = !tool.isFinished
     val failed = tool.status == ServerToolStatus.FAILED
+    val localName = tool.localToolName()
+    val details = remember(tool.toolName, tool.output) { tool.deepSeekContent() }
     ChainOfThoughtStep(
         icon = {
             if (loading) {
@@ -100,11 +146,9 @@ fun ChainOfThoughtScope.ChatMessageServerToolStep(tool: UIMessagePart.ServerTool
         },
         label = {
             Text(
-                text = when (tool.toolName) {
-                    "deepseek_web_search" -> stringResource(R.string.chat_server_tool_web_search)
-                    "deepseek_read_url" -> stringResource(R.string.chat_server_tool_read_url)
-                    else -> stringResource(R.string.chat_message_tool_call_generic, tool.toolName)
-                },
+                text = if (localName == tool.toolName) {
+                    stringResource(R.string.chat_message_tool_call_generic, localName)
+                } else localName,
                 style = stepLabelTextStyle,
                 color = stepLabelColor(failed = failed),
                 modifier = Modifier.shimmer(isLoading = loading),
@@ -112,25 +156,58 @@ fun ChainOfThoughtScope.ChatMessageServerToolStep(tool: UIMessagePart.ServerTool
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        content = if (tool.toolName in setOf("deepseek_web_search", "deepseek_read_url")) ({
-            val uriHandler = LocalUriHandler.current
-            val output = tool.output?.jsonObjectOrNull
-            val pages = output?.get("sources")?.jsonArrayOrNull.orEmpty().mapNotNull { it.jsonObjectOrNull } +
-                listOfNotNull(output?.get("page")?.jsonObjectOrNull)
-            Column {
-                pages.forEach { page ->
-                    val url = (page["url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                    val title = (page["title"] as? JsonPrimitive)?.contentOrNull.orEmpty().ifBlank { url }
-                    if (url.startsWith("https://") || url.startsWith("http://")) {
-                        TextButton(onClick = { runCatching { uriHandler.openUri(url) } }) { Text(title) }
-                    } else if (title.isNotBlank()) Text(title)
-                }
-                output?.get("error")?.let { error ->
-                    Text((error as? JsonPrimitive)?.contentOrNull ?: error.toString(), color = MaterialTheme.colorScheme.error)
-                }
+        content = if (details != null) ({
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                details.sources.forEach { DeepSeekSourceRow(it) }
+                details.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }) else null,
     )
+}
+
+@Composable
+private fun DeepSeekSourceRow(source: DeepSeekSource) {
+    val uriHandler = LocalUriHandler.current
+    val link = remember(source.url) { source.canOpen }
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val modifier = if (link) {
+        Modifier.clickable {
+            try {
+                uriHandler.openUri(source.url)
+            } catch (_: IllegalArgumentException) {
+                // 设备上没有可以打开此链接的应用。
+            } catch (_: SecurityException) {
+                // 系统限制了外部跳转。
+            }
+        }
+    } else Modifier
+    Column(
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (source.title.isNotBlank()) {
+            Text(
+                text = source.title,
+                style = typography.titleSmall,
+                color = if (link && source.title == source.url) colors.primary else colors.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        source.snippet?.let {
+            Text(it, style = typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        if (source.url.isNotBlank() && source.title != source.url) {
+            Text(
+                text = source.url,
+                style = typography.labelSmall,
+                color = if (link) colors.primary else colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 /** 发给模型的运行时通知，例如后台命令结束；展开后显示发给模型的原文 */

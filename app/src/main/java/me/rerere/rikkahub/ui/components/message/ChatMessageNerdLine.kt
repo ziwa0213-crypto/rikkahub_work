@@ -71,10 +71,8 @@ fun ChatMessageNerdLine(
     color: Color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
 ) {
     val settings = LocalSettings.current
-    val usage = message.usage
-    if (!settings.displaySetting.showTokenUsage || usage == null) return
-
-    val stats = remember(message) { message.nerdStats(usage) }
+    if (!settings.displaySetting.showTokenUsage) return
+    val stats = remember(message) { message.nerdStats() } ?: return
     // 消息里的模型快照不带上下文窗口，只能从设置里按 ID 找；模型被删了就不显示窗口大小
     val contextLength = remember(settings.providers, message.modelId) {
         settings.findModelById(message.modelId)?.contextLength?.takeIf { it > 0 }
@@ -103,16 +101,21 @@ fun ChatMessageNerdLine(
                         content = { Text(text = "${stats.tps.toFixed(1)} tok/s") }
                     )
                 }
-                StatsItem(
-                    icon = { StatsIcon(HugeIcons.Layers01, stringResource(R.string.chat_message_usage_context)) },
-                    content = {
-                        Text(text = stringResource(R.string.chat_message_usage_context_short, stats.contextTokens.formatNumber()))
-                        val cached = stats.lastUsage.cachedTokens
-                        if (cached > 0) {
-                            Text(text = stringResource(R.string.chat_message_usage_cached_short, cached.formatNumber()))
+                if (stats.contextTokens != null) {
+                    StatsItem(
+                        icon = { StatsIcon(HugeIcons.Layers01, stringResource(R.string.chat_message_usage_context)) },
+                        content = {
+                            Text(stringResource(R.string.chat_message_usage_context_short, stats.contextTokens.formatNumber()))
+                            val cached = stats.lastUsage.cachedTokens
+                            if (cached > 0) {
+                                Text(stringResource(R.string.chat_message_usage_cached_short, cached.formatNumber()))
+                            }
                         }
-                    }
-                )
+                    )
+                } else if (stats.steps <= 1 && stats.tps == null) {
+                    // 即使旧消息没有耗时，也保留可点击的详情入口。
+                    Text(stringResource(R.string.chat_message_usage_title))
+                }
             }
         }
     }
@@ -150,10 +153,12 @@ private fun UsageSheet(
                 style = MaterialTheme.typography.titleMedium,
             )
             CardGroup {
-                contextUsageItem(lastUsage = stats.lastUsage, contextLength = contextLength)
+                stats.contextTokens?.let { contextUsageItem(stats.lastUsage, it, contextLength) }
                 val total = stats.total
                 if (stats.steps > 1) {
                     usageItem(R.string.chat_message_usage_step_count, stats.steps.toString())
+                }
+                if (stats.showTotals) {
                     usageItem(R.string.chat_message_usage_total_input, total.promptTokens.exact())
                     if (total.cachedTokens > 0) usageItem(R.string.chat_message_usage_total_cached, total.cachedTokens.exact())
                     usageItem(R.string.chat_message_usage_total_output, total.completionTokens.exact())
@@ -162,6 +167,13 @@ private fun UsageSheet(
                 if (stats.durationMillis != null) {
                     usageItem(R.string.chat_message_usage_duration, "${(stats.durationMillis / 1000f).toFixed(1)}s")
                 }
+            }
+            if (stats.contextTokens == null) {
+                Text(
+                    text = stringResource(R.string.chat_message_usage_context_server_tool),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -189,9 +201,9 @@ private data class UsageSegment(val label: String, val tokens: Int, val color: C
  */
 private fun CardGroupScope.contextUsageItem(
     lastUsage: TokenUsage,
+    contextTokens: Int,
     contextLength: Int?,
 ) {
-    val contextTokens = lastUsage.promptTokens + lastUsage.completionTokens
     formItem(
         headlineContent = { Text(stringResource(R.string.chat_message_usage_context)) },
         trailingContent = {
@@ -206,13 +218,14 @@ private fun CardGroupScope.contextUsageItem(
             }
         },
     ) {
-        ContextUsageBar(lastUsage = lastUsage, contextLength = contextLength)
+        ContextUsageBar(lastUsage = lastUsage, contextTokens = contextTokens, contextLength = contextLength)
     }
 }
 
 @Composable
 private fun ContextUsageBar(
     lastUsage: TokenUsage,
+    contextTokens: Int,
     contextLength: Int?,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -225,7 +238,6 @@ private fun ContextUsageBar(
         ),
         UsageSegment(stringResource(R.string.chat_message_usage_output), lastUsage.completionTokens, colorScheme.tertiary),
     ).filter { it.tokens > 0 }
-    val contextTokens = lastUsage.promptTokens + lastUsage.completionTokens
     // 窗口未知或已经超出时，占用本身铺满整条
     val capacity = maxOf(contextLength ?: 0, contextTokens, 1)
     val hasFreeSpace = capacity > contextTokens
@@ -309,17 +321,20 @@ fun StatsItem(
     }
 }
 
-private data class NerdStats(
+internal data class NerdStats(
     val total: TokenUsage,
     val lastUsage: TokenUsage,
     val steps: Int,
-    val contextTokens: Int,
+    val contextTokens: Int?,
     val durationMillis: Long?,
     val tps: Float?,
-)
+) {
+    // 一次客户端请求也可能包含多步服务端搜索。隐藏上下文条时仍需展示真实计费量。
+    val showTotals: Boolean get() = steps > 1 || contextTokens == null
+}
 
-private fun UIMessage.nerdStats(usage: TokenUsage): NerdStats {
-    val last = lastRequestUsage() ?: usage
+internal fun UIMessage.nerdStats(): NerdStats? {
+    val totalUsage = usage ?: return null
     // 旧消息没有记录生成耗时，退回用创建到完成的总时长估算
     val durationMillis = finishedAt?.let { finishedAt ->
         generationTimeMs ?: Duration.between(
@@ -328,12 +343,12 @@ private fun UIMessage.nerdStats(usage: TokenUsage): NerdStats {
         ).toMillis()
     }?.takeIf { it > 0 }
     return NerdStats(
-        total = usage,
-        lastUsage = last,
+        total = totalUsage,
+        lastUsage = lastRequestUsage() ?: totalUsage,
         steps = stepCount ?: 1,
-        contextTokens = last.promptTokens + last.completionTokens,
+        contextTokens = contextTokens(),
         durationMillis = durationMillis,
-        tps = durationMillis?.let { usage.completionTokens.toFloat() / it * 1000 },
+        tps = durationMillis?.let { totalUsage.completionTokens.toFloat() / it * 1000 },
     )
 }
 

@@ -1,3 +1,11 @@
+# 2026-12-21：DeepSeek 上下文、搜索结果与通话头像
+
+- 基线 `400819c548f3d4234682880fe393c7fd917e87fa`，本批改动留在工作区，没有新提交。文件路径与验收记录见 `docs/deepseek-context-and-call-20261221.md`。
+- `Message.kt` 按服务端协议区分计费与上下文。`Conversation.kt`、`ContextUsage.kt` 限制可信基数的范围，群组沿用原计算口径。`ChatMessageNerdLine.kt` 隐藏不可信的上下文，三语 `strings.xml` 各加一条说明。
+- `ChatMessageTools.kt`、`ChatMessageCot.kt` 只在显示时映射工具名，解析服务端来源与网页，保留请求协议及签名。`VoiceCallOverlay.kt` 统一使用 `UIAvatar`，不再叠加名字首字。
+- 回归覆盖 `MessageContextTokensTest.kt`、`ConversationContextTokensTest.kt`、`ChatMessageNerdLineTest.kt`、`ChatMessageToolsTest.kt`。上游合并时留意服务端工具元数据、检查点位置和消息统计入口。
+- 本机整批回滚先在仓库根目录执行 `git apply --check artifacts/ds-usage-call-20261221/rollback.patch`。确认没有后续冲突并备份后，才执行 `git apply artifacts/ds-usage-call-20261221/rollback.patch`。补丁含新增测试及说明文件的移除，不影响本批之前的待机呼吸修正。
+
 # 2026-12-18：语音按住交互与前台命令并行
 
 - 通话以按住开始、松开发送、拖出取消为准，只有明确按住才采集声音。进通话与播放结束保持待机，播放中的按住可立即打断；静音时仅停播。
