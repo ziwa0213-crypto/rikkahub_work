@@ -243,7 +243,7 @@ class StreamChunkHandler(private val model: Model? = null) {
                 if (index < 0) {
                     copy(parts = parts + UIMessagePart.ServerTool(
                         toolCallId = chunk.id,
-                        toolName = "",
+                        toolName = chunk.toolName.orEmpty().ifBlank { "" },
                         input = chunk.input ?: bufferedInput,
                         output = chunk.output,
                         status = chunk.status,
@@ -252,6 +252,7 @@ class StreamChunkHandler(private val model: Model? = null) {
                 } else {
                     updateServerTool(chunk.id) { tool ->
                         tool.copy(
+                            toolName = chunk.toolName?.takeIf { it.isNotBlank() } ?: tool.toolName,
                             input = chunk.input ?: bufferedInput ?: tool.input,
                             output = chunk.output ?: tool.output,
                             status = chunk.status,

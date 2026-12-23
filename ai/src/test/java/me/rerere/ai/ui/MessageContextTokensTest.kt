@@ -62,21 +62,25 @@ class MessageContextTokensTest {
     }
 
     @Test
-    fun `only the deepseek server protocol matters regardless of name and status`() {
+    fun `generic tool names retain normal context outside deepseek chat completions`() {
         for (protocol in ServerToolProtocol.entries - ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS) {
-            val message = reply.copy(parts = listOf(tool(protocol)))
+            val message = reply.copy(parts = listOf(tool(protocol, "web_search")))
             assertFalse(message.usesDeepSeekServerTools())
             assertEquals(1_600_300, message.contextTokens())
         }
         for (status in ServerToolStatus.entries) {
             val part = tool(ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS, "another_call").copy(status = status)
-            assertNull(reply.copy(parts = listOf(tool(ServerToolProtocol.OPENAI_RESPONSES), part)).contextTokens())
+            assertNull(
+                reply.copy(
+                    parts = listOf(tool(ServerToolProtocol.OPENAI_RESPONSES, "web_search"), part)
+                ).contextTokens()
+            )
         }
     }
 
     @Test
     fun `missing or invalid protocol and local tools retain the previous fallback`() {
-        val server = tool(ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS)
+        val server = tool(ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS, "web_search")
         val unknown = buildJsonObject { put("server_tool_protocol", "future_protocol") }
         val local = UIMessagePart.Tool("local", "deepseek_web_search", "{}", metadata = server.metadata)
         val message = reply.copy(
@@ -86,5 +90,29 @@ class MessageContextTokensTest {
         assertFalse(message.usesDeepSeekServerTools())
         assertEquals(1_700_500, message.contextTokens())
         assertNull(message.copy(usage = null).contextTokens())
+    }
+
+    @Test
+    fun `normalized names and legacy Responses calls skip context but keep billing`() {
+        for (name in listOf("deepseek_web_search", "deepseek_read_url")) {
+            val server = tool(ServerToolProtocol.OPENAI_RESPONSES, name)
+            for (part in listOf(server, server.copy(metadata = null))) {
+                val message = reply.copy(parts = listOf(part))
+                assertTrue(message.usesDeepSeekServerTools())
+                assertNull(message.contextTokens())
+                assertSame(last, message.lastRequestUsage())
+            }
+        }
+        val server = tool(ServerToolProtocol.OPENAI_RESPONSES, "web_search")
+        for (protocol in ServerToolProtocol.entries) {
+            val raw = ServerToolMetadata(protocol, buildJsonObject { put("kind", "read_link") })
+            val part = server.copy(metadata = raw.toMetadata())
+            val message = reply.copy(parts = listOf(part))
+            assertEquals(
+                protocol == ServerToolProtocol.OPENAI_RESPONSES ||
+                    protocol == ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS,
+                message.usesDeepSeekServerTools()
+            )
+        }
     }
 }

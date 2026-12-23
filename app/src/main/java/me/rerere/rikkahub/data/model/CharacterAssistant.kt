@@ -2,6 +2,7 @@ package me.rerere.rikkahub.data.model
 
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.datastore.tavernActive
 import kotlin.uuid.Uuid
 
 fun Character.toAssistant(settings: Settings): Assistant = Assistant(
@@ -26,6 +27,7 @@ fun Character.toAssistant(settings: Settings): Assistant = Assistant(
     modeInjectionIds = modeInjectionIds, lorebookIds = lorebookIds, enabledSkills = enabledSkills,
     enableTimeReminder = enableTimeReminder, timeReminderIntervalMinutes = timeReminderIntervalMinutes,
     allowConversationSystemPrompt = allowConversationSystemPrompt,
+    tavernData = if (settings.tavernActive) me.rerere.rikkahub.data.st.runtime.cardView(this) else null,
 )
 
 /** Rollback keeps only enabled persona modules; all other settings use the existing mapping. */

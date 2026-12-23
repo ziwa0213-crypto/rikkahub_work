@@ -445,6 +445,7 @@ private val TTSProviderSetting.typeName: String
         is TTSProviderSetting.ElevenLabs -> "ElevenLabs"
         is TTSProviderSetting.FishAudio -> "Fish Audio"
         is TTSProviderSetting.Volcengine -> "火山引擎"
+        is TTSProviderSetting.Doubao -> stringResource(R.string.tts_doubao)
         is TTSProviderSetting.DeepSeek -> "DeepSeek"
     }
 

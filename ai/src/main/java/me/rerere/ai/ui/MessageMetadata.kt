@@ -4,6 +4,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -140,3 +142,18 @@ inline fun <reified T : PartMetadata> UIMessagePart.metadataAs(): T? = metadata?
  */
 inline fun <reified T : PartMetadata> T.toMetadata(): JsonObject =
     json.encodeToJsonElement(this).jsonObject
+
+/** 旧版 Responses 保留了原始 call 和 kind，但名称仍为通用 web_search。 */
+fun UIMessagePart.ServerTool.deepSeekWebToolName(): String? = when (toolName) {
+    "deepseek_web_search", "deepseek_read_url" -> toolName
+    "web_search" -> {
+        val raw = metadataAs<ServerToolMetadata>()?.takeIf { it.protocol == ServerToolProtocol.OPENAI_RESPONSES }
+        val kind = (raw?.call?.get("kind") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        when {
+            kind.isNullOrBlank() -> null
+            kind == "read_link" -> "deepseek_read_url"
+            else -> "deepseek_web_search"
+        }
+    }
+    else -> null
+}

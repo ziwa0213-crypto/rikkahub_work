@@ -115,6 +115,7 @@ sealed class StreamChunk {
         val output: JsonElement? = null,
         val status: ServerToolStatus,
         val metadata: JsonObject? = null,
+        val toolName: String? = null,
     ) : StreamChunk()
 
     @Serializable

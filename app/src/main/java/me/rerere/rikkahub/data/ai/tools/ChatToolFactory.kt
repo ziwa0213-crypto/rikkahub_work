@@ -1,5 +1,14 @@
 package me.rerere.rikkahub.data.ai.tools
 
+import me.rerere.rikkahub.data.st.preset.SpresetCompat
+import me.rerere.rikkahub.plugin.manager.PluginManager
+import me.rerere.rikkahub.data.datastore.tavernActive
+import me.rerere.rikkahub.data.model.WorkspaceOwnerScope
+import me.rerere.rikkahub.data.ai.tools.local.MingliRunner
+import me.rerere.rikkahub.data.ai.tools.local.createMingliTool
+import me.rerere.rikkahub.data.ai.tools.local.createMingliGuideTool
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.util.Log
 import kotlinx.serialization.json.jsonObject
@@ -37,7 +46,7 @@ private const val MAX_TOOL_OUTPUT_CHARS = 32 * 1024
 private const val TOOL_OUTPUT_PREVIEW_CHARS = 4 * 1024
 
 // 搜索结果的体积由用户设置的结果数决定，且结果列表 UI 与引用跳转都依赖完整的 JSON 结构，不参与截断
-private val TOOLS_WITHOUT_OUTPUT_TRUNCATION = setOf("search_web", "read_notifications", "read_sms")
+private val TOOLS_WITHOUT_OUTPUT_TRUNCATION = setOf("search_web", "read_notifications", "read_sms", "mingli", "mingli_guide")
 
 internal fun shouldUseExternalWebSearch(assistant: Assistant, model: Model): Boolean {
     return assistant.enableWebSearch && BuiltInTools.Search !in model.tools
@@ -46,6 +55,12 @@ internal fun shouldUseExternalWebSearch(assistant: Assistant, model: Model): Boo
 internal fun shouldOfferPhoneUse(allowedByMode: Boolean, model: Model, providers: List<ProviderSetting>): Boolean =
     allowedByMode && model.findProvider(providers, checkOverwrite = false) !is ProviderSetting.DeepSeekWeb &&
         model.findProvider(providers) !is ProviderSetting.DeepSeekWeb
+
+internal fun permitsRuntimeExtensions(mode: AssistantMode, ordinary: Boolean, allowed: Boolean): Boolean =
+    ordinary && allowed && (mode == AssistantMode.WORK || mode == AssistantMode.ROLE)
+
+internal fun shouldOfferMingli(mode: AssistantMode, ordinary: Boolean, enabled: Boolean, options: List<LocalToolOption>): Boolean =
+    ordinary && enabled && (mode == AssistantMode.WORK || mode == AssistantMode.ROLE) && LocalToolOption.Mingli in options
 
 internal fun shouldOfferCharacterStyleNote(mode: AssistantMode, assistantId: Uuid, settings: Settings): Boolean =
     mode == AssistantMode.ROLE && settings.characters.any { it.id == assistantId }
@@ -58,6 +73,7 @@ class InvalidMcpServerNamesException(val names: List<String>) :
 
 /** Creates the complete tool set for one generation run, including approval resumption. */
 class ChatToolFactory(
+    private val plugins: PluginManager,
     private val context: Context,
     private val memoryRepository: MemoryRepository,
     private val conversationRepository: ConversationRepository,
@@ -69,6 +85,8 @@ class ChatToolFactory(
     private val backgroundShellManager: BackgroundShellManager,
     private val settingsStore: me.rerere.rikkahub.data.datastore.SettingsStore,
 ) {
+    internal suspend fun pluginPrompt(): String = plugins.prompts()
+
     internal suspend fun createTools(
         settings: Settings,
         assistant: Assistant,
@@ -80,7 +98,20 @@ class ChatToolFactory(
         allowPhoneUse: Boolean = true,
         mode: AssistantMode = AssistantMode.WORK,
         presenceToolsEnabled: Boolean = true,
+        allowRuntimeExtensions: Boolean = true,
     ): List<Tool> {
+        val ordinaryExtensions = permitsRuntimeExtensions(mode, presenceToolsEnabled, allowRuntimeExtensions)
+        val tavern = settings.tavernActive && ordinaryExtensions
+        suspend fun presetTools(existingNames: Set<String>): List<Tool> {
+            if (!tavern) return emptyList()
+            val root = settings.tavernPresets[settings.tavernSelectedPreset] as? kotlinx.serialization.json.JsonObject
+            return SpresetCompat.createDynamicTools(SpresetCompat.parse(root), existingNames) {
+                val current = settingsStore.settingsFlow.value
+                current.tavernActive && current.tavernSelectedPreset == settings.tavernSelectedPreset &&
+                    current.tavernPresets[current.tavernSelectedPreset] == root
+            }
+        }
+        if (tavern && !settings.tavernModeKeepTools) return applyApprovalMode(presetTools(emptySet()), assistant.toolApprovalMode)
         val actorStillBound: suspend () -> Boolean = {
             val latest = settingsStore.awaitLoaded()
             val bound = when (mode) {
@@ -104,9 +135,36 @@ class ChatToolFactory(
             actorStillBound = actorStillBound,
         )
         val tools = buildList {
+            if (settings.experimentalPluginSystem && ordinaryExtensions) {
+                addAll(plugins.tools())
+                if (LocalToolOption.PluginAuthor in assistant.localTools) {
+                    add(buildPluginAuthorTool(plugins) {
+                        val latest = settingsStore.awaitLoaded()
+                        val options = if (mode == AssistantMode.ROLE) latest.findCharacter(assistant.id)?.localTools
+                            else latest.assistants.firstOrNull { it.id == assistant.id }?.localTools
+                        latest.experimentalPluginSystem && LocalToolOption.PluginAuthor in options.orEmpty()
+                    })
+                }
+            }
             if (allowsShizuku(mode, presenceToolsEnabled)) {
                 addAll(buildShizukuTools(context, settingsStore, workspaceRepository, assistant.workspaceId?.toString(),
                     if (mode == AssistantMode.ROLE) setOf(null, "character") else setOf(null, "chat"), actorStillBound))
+            }
+
+            if (shouldOfferMingli(mode, ordinaryExtensions, settings.experimentalMingli, assistant.localTools)) {
+                val enabled: suspend () -> Boolean = {
+                    val latest = settingsStore.awaitLoaded()
+                    val options = if (mode == AssistantMode.ROLE) latest.findCharacter(assistant.id)?.localTools
+                        else latest.assistants.firstOrNull { it.id == assistant.id }?.localTools
+                    latest.experimentalMingli && LocalToolOption.Mingli in options.orEmpty()
+                }
+                val runner = MingliRunner(context, workspaceRepository, assistant.workspaceId?.toString(),
+                    if (mode == AssistantMode.ROLE) WorkspaceOwnerScope.CHARACTER else WorkspaceOwnerScope.CHAT) { enabled() && actorStillBound() }
+                add(createMingliTool(runner::run))
+                add(createMingliGuideTool { path ->
+                    check(enabled()) { "Mingli disabled" }
+                    withContext(Dispatchers.IO) { context.assets.open(path).bufferedReader().use { it.readText() } }
+                })
             }
 
             if (shouldOfferCharacterStyleNote(mode, assistant.id, settings)) {
@@ -210,7 +268,8 @@ class ChatToolFactory(
             }
         }
         // 过长的输出存成文件让模型用 shell 按需读取；没有 shell 时模型读不到文件，只能原样返回
-        val scoped = if (mode == AssistantMode.GROUP) tools.filterNot { it.name.startsWith("browser_") } else tools
+        val scoped = if (mode == AssistantMode.GROUP) tools.filterNot { it.name.startsWith("browser_") }
+            else tools + presetTools(tools.map { it.name }.toSet())
         val deepSeekWeb = model.findProvider(settings.providers, checkOverwrite = false) as? ProviderSetting.DeepSeekWeb
         val allowed = if (deepSeekWeb != null) {
             val unlock = deepSeekWeb.unlock

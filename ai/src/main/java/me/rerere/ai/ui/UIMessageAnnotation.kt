@@ -6,6 +6,14 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed class UIMessageAnnotation {
     @Serializable
+    @SerialName("tavern_hidden")
+    data object Hidden : UIMessageAnnotation()
+
+    @Serializable
+    @SerialName("tavern_speaker")
+    data class TavernSpeaker(val name: String) : UIMessageAnnotation()
+
+    @Serializable
     @SerialName("presence_initiated")
     data object PresenceInitiated : UIMessageAnnotation()
 

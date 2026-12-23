@@ -246,8 +246,10 @@ class WorkspaceManager(
         shellCompatibilityMode: Boolean = false,
         extraMounts: List<WorkspaceBindMount> = emptyList(),
         commandPathEntries: List<String> = emptyList(),
+        stdoutLimit: Int = MAX_OUTPUT_CHARS,
     ): WorkspaceCommandResult = shellRunner.execute(
         shellContext(root, command, cwd, timeoutMillis, stdin, shellCompatibilityMode, extraMounts, commandPathEntries)
+            .copy(stdoutLimit = stdoutLimit)
     )
 
     fun startBackgroundCommand(

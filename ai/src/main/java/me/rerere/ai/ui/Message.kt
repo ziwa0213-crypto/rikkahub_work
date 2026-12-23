@@ -108,8 +108,10 @@ data class UIMessage(
     fun lastRequestUsage(): TokenUsage? = lastUsage ?: usage
 
     fun usesDeepSeekServerTools(): Boolean = parts.any { part ->
-        part is UIMessagePart.ServerTool &&
-            part.metadataAs<ServerToolMetadata>()?.protocol == ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS
+        part is UIMessagePart.ServerTool && (
+            part.deepSeekWebToolName() != null ||
+                part.metadataAs<ServerToolMetadata>()?.protocol == ServerToolProtocol.DEEPSEEK_CHAT_COMPLETIONS
+            )
     }
 
     /** DeepSeek 内置工具的计费用量累计了服务端多步推理和临时结果，不能表示下一轮的上下文。 */

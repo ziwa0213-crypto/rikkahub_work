@@ -11,8 +11,11 @@ import me.rerere.rikkahub.data.ai.ChatRequestFactory
 import me.rerere.rikkahub.data.ai.UsageRecorder
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
+import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.phoneuse.PhoneUseManager
+import me.rerere.rikkahub.plugin.manager.PluginManager
+import me.rerere.rikkahub.plugin.repository.PluginRepository
 import me.rerere.rikkahub.service.BackgroundShellManager
 import me.rerere.rikkahub.service.ChatFloatingTracker
 import me.rerere.rikkahub.service.ChatNotificationManager
@@ -40,6 +43,12 @@ val appModule = module {
         CharacterPresenceRuntime(get(), get(), get(), get(), lazy { get<ChatService>() }, get(), get())
     }
     single<Json> { JsonInstant }
+    single {
+        val store = get<SettingsStore>()
+        PluginManager(PluginRepository(get<android.content.Context>().filesDir.resolve("plugins"))) {
+            store.settingsFlow.value.let { !it.init && it.experimentalPluginSystem }
+        }.also { it.observe(store, get()) }
+    }
 
     single {
         AppEventBus()
@@ -124,6 +133,7 @@ val appModule = module {
 
     single {
         ChatToolFactory(
+            plugins = get(),
             context = get(),
             memoryRepository = get(),
             conversationRepository = get(),
@@ -154,6 +164,7 @@ val appModule = module {
             templateTransformer = get(),
             workspaceRepository = get(),
             macroStorage = get(),
+            settingsStore = get(),
         )
     }
 

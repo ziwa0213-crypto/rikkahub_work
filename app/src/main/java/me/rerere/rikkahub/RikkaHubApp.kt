@@ -95,6 +95,7 @@ class RikkaHubApp : Application() {
 
         // install crash handler
         CrashHandler.install(this)
+        me.rerere.rikkahub.data.st.runtime.TavernNodeServiceManager.observe(this, get(), get())
 
         // delete temp files
         deleteTempFiles()

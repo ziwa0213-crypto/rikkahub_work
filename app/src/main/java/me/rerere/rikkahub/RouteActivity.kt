@@ -895,6 +895,12 @@ class RouteActivity : ComponentActivity() {
                                 SettingFilesPage()
                             }
 
+                            entry<Screen.PluginManage> { me.rerere.rikkahub.plugin.ui.PluginManagePage() }
+                            entry<Screen.PluginDetail> { me.rerere.rikkahub.plugin.ui.PluginDetailPage(it.id) }
+                            entry<Screen.PluginFolders> { me.rerere.rikkahub.plugin.ui.PluginFolderPage() }
+                            entry<Screen.PluginMiniApp> { me.rerere.rikkahub.plugin.ui.PluginMiniAppPage(it.id, it.key) }
+                            entry<Screen.Tavern> { me.rerere.rikkahub.ui.pages.setting.SettingTavernPage() }
+                            entry<Screen.NodeService> { me.rerere.rikkahub.ui.pages.setting.NodeServicePage() }
                             entry<Screen.Shizuku> { ShizukuPage() }
                             entry<Screen.SettingWeb> {
                                 SettingWebPage()
@@ -1220,6 +1226,24 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object SettingFiles : Screen
+
+    @Serializable
+    data object PluginManage : Screen
+
+    @Serializable
+    data class PluginDetail(val id: String) : Screen
+
+    @Serializable
+    data object PluginFolders : Screen
+
+    @Serializable
+    data class PluginMiniApp(val id: String, val key: String) : Screen
+
+    @Serializable
+    data object Tavern : Screen
+
+    @Serializable
+    data object NodeService : Screen
 
     @Serializable
     data object Shizuku : Screen

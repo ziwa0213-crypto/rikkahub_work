@@ -103,6 +103,64 @@ class WorkspaceRepository internal constructor(
             }
         }
 
+    // Never enter another gate from the callback. Revalidate after waiting, not just in the UI.
+    internal suspend fun <T> withLocalRuntime(
+        expected: WorkspaceEntity,
+        authorize: suspend () -> Boolean,
+        block: suspend (WorkspaceManager, WorkspaceEntity) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        activityGate.withExclusive(expected.id) {
+            block(manager, requireReadyLocal(expected, authorize))
+        }
+    }
+
+    /** Allow stopping our own process after unbinding/deletion too. No storage lookup or creation. */
+    internal suspend fun stopRuntime(id: String, process: WorkspaceBackgroundCommand) = withContext(Dispatchers.IO) {
+        activityGate.withExclusive(id, timeoutMillis = Long.MAX_VALUE) { process.kill() }
+    }
+
+    private suspend fun requireReadyLocal(
+        expected: WorkspaceEntity,
+        authorize: suspend () -> Boolean,
+    ): WorkspaceEntity {
+        val latest = dao.getById(expected.id)
+        require(latest != null && latest.root == expected.root && latest.owner == expected.owner &&
+            latest.type == WorkspaceType.LOCAL.name && latest.sharedRootfsFrom == null && authorize()) {
+            "Workspace binding changed."
+        }
+        require(latest.shellStatus == WorkspaceShellStatus.READY.name && manager.hasRootfs(latest.root)) {
+            "Install Linux (rootfs) in this workspace first."
+        }
+        return latest
+    }
+
+    /** Scoped, non-interactive command. Stdin carries the data, never interpolate model input into shell code. */
+    internal suspend fun executeCommand(
+        expected: WorkspaceEntity,
+        authorize: suspend () -> Boolean,
+        command: String,
+        stdin: ByteArray?,
+        timeoutMillis: Long,
+        commandPathEntries: List<String>,
+        stdoutLimit: Int = me.rerere.workspace.MAX_OUTPUT_CHARS,
+        verify: (File) -> Unit = {},
+    ): WorkspaceCommandResult = activityGate.withShared(expected.id) {
+        val latest = requireReadyLocal(expected, authorize)
+        runInterruptible(Dispatchers.IO) {
+            verify(manager.filesDir(latest.root))
+            manager.executeCommand(
+                root = latest.root, command = command, timeoutMillis = timeoutMillis, stdin = stdin,
+                shellCompatibilityMode = latest.shellCompatibilityMode, commandPathEntries = commandPathEntries,
+                stdoutLimit = stdoutLimit,
+            )
+        }
+    }
+
+    internal suspend fun hasLocalRuntime(workspace: WorkspaceEntity): Boolean = withContext(Dispatchers.IO) {
+        workspace.type == WorkspaceType.LOCAL.name && workspace.shellStatus == WorkspaceShellStatus.READY.name &&
+            workspace.sharedRootfsFrom == null && manager.hasRootfs(workspace.root)
+    }
+
     suspend fun checkIntegrity() = withContext(Dispatchers.IO) {
         val ids = lifecycleMutex.withLock { dao.getAll().map { it.id } }
         // Acquire each ID outside the global mutex; active installs must not be diagnosed as broken.

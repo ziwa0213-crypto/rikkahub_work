@@ -82,9 +82,6 @@ import kotlin.time.Clock
 
 private const val TAG = "ResponseAPI"
 
-private fun isDeepSeekDialect(host: String, modelId: String): Boolean =
-    host.contains("deepseek", ignoreCase = true) || modelId.contains("deepseek", ignoreCase = true)
-
 /**
  * Responses API 请求的目标：发往哪里、怎么鉴权，以及该网关对请求体的特殊要求（[capabilities]）。
  *
@@ -95,6 +92,7 @@ internal class ResponsesEndpoint(
     val capabilities: ResponseProviderCapabilities = ResponseProviderCapabilities(),
     // 构建请求时调用，负责请求头和鉴权；可挂起，以便先刷新 token
     val configureRequest: suspend Request.Builder.() -> Unit,
+    val deepSeek: Boolean = false,
 )
 
 class ResponseAPI(
@@ -115,6 +113,7 @@ class ResponseAPI(
 
     private fun ProviderSetting.OpenAI.toResponsesEndpoint(params: TextGenerationParams) = ResponsesEndpoint(
         url = "$baseUrl$responsesPath",
+        deepSeek = isDeepSeekDialect(baseUrl.toHttpUrl().host, params.model.modelId),
         capabilities = resolveResponseProviderCapabilities(baseUrl.toHttpUrl().host, params.model.modelId).copy(
             forceReasoningBack = isDeepSeekDialect(baseUrl.toHttpUrl().host, params.model.modelId) &&
                 (params.model.abilities.contains(ModelAbility.TOOL) && params.tools.isNotEmpty() || params.model.tools.isNotEmpty()) &&
@@ -138,6 +137,7 @@ class ResponseAPI(
             messages = messages,
             params = params,
             stream = false,
+            deepSeek = endpoint.deepSeek,
         )
         val request = Request.Builder()
             .url(endpoint.url)
@@ -157,7 +157,7 @@ class ResponseAPI(
             val bodyStr = response.body.string()
             logResponseContent(TAG) { "generateText: $bodyStr" }
             val bodyJson = json.parseToJsonElement(bodyStr).jsonObject
-            parseResponseOutput(bodyJson)
+            parseResponseOutput(bodyJson, endpoint.deepSeek)
         }
     }
 
@@ -171,6 +171,7 @@ class ResponseAPI(
             messages = messages,
             params = params,
             stream = true,
+            deepSeek = endpoint.deepSeek,
         )
         val request = Request.Builder()
             .url(endpoint.url)
@@ -180,7 +181,7 @@ class ResponseAPI(
 
         logRequestBody(TAG, "streamText") { json.encodeToString(requestBody) }
 
-        val decoder = ResponseApiStreamDecoder()
+        val decoder = ResponseApiStreamDecoder(deepSeek = endpoint.deepSeek)
 
         fun sendChunks(chunks: Iterable<StreamChunk>) {
             chunks.forEach { chunk ->
@@ -646,7 +647,7 @@ class ResponseAPI(
         })
     }
 
-    internal fun parseResponseOutput(jsonObject: JsonObject): TextGenerationResult {
+    internal fun parseResponseOutput(jsonObject: JsonObject, deepSeek: Boolean = false): TextGenerationResult {
         val outputs = jsonObject["output"]?.jsonArray ?: error("output not found")
         val parts = arrayListOf<UIMessagePart>()
 
@@ -748,7 +749,7 @@ class ResponseAPI(
                 }
 
                 else -> if (isOpenAIServerToolCall(type)) {
-                    parts.add(output.toOpenAIServerTool())
+                    parts.add(output.toOpenAIServerTool(deepSeek))
                 }
             }
         }
@@ -799,14 +800,21 @@ internal fun isOpenAIServerToolCall(type: String): Boolean =
         "image_generation_call",
     )
 
-internal fun JsonObject.toOpenAIServerTool(): UIMessagePart.ServerTool {
+internal fun responseToolName(type: String, deepSeek: Boolean, kind: String? = null): String {
+    if (deepSeek && type == "web_search_call") {
+        return if (kind == "read_link") "deepseek_read_url" else "deepseek_web_search"
+    }
+    return type.removeSuffix("_call")
+}
+
+internal fun JsonObject.toOpenAIServerTool(deepSeek: Boolean = false): UIMessagePart.ServerTool {
     val type = get("type")?.jsonPrimitive?.contentOrNull ?: "server_tool_call"
     val protocolFields = setOf("type", "id", "status", "result", "output")
     val input = get("action") ?: JsonObject(filterKeys { it !in protocolFields })
         .takeUnless { it.isEmpty() }
     return UIMessagePart.ServerTool(
         toolCallId = get("id")?.jsonPrimitive?.contentOrNull ?: "",
-        toolName = type.removeSuffix("_call"),
+        toolName = responseToolName(type, deepSeek, (get("kind") as? JsonPrimitive)?.contentOrNull),
         input = input,
         output = get("output") ?: get("result"),
         status = get("status")?.jsonPrimitive?.contentOrNull.toServerToolStatus(),

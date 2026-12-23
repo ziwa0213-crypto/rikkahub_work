@@ -11,6 +11,17 @@ import kotlin.random.Random
 import kotlin.uuid.Uuid
 
 internal data class ScanContext(val character: Character, val persona: CharacterPersona? = null)
+internal data class WorldbookScanPass(
+    val level: Int,
+    val nextLevel: Int?,
+    val candidates: List<PromptInjection.RegexInjection>,
+    val selected: List<PromptInjection.RegexInjection>,
+    val activated: List<PromptInjection.RegexInjection>,
+    val sorted: List<Pair<Lorebook, PromptInjection.RegexInjection>>,
+    val availableLevels: List<Int>,
+    val usedChars: Int,
+    val overflowed: Boolean,
+)
 internal data class ScanResult(
     val byPosition: Map<InjectionPosition, List<PromptInjection>>,
     val outlets: Map<String, String>,
@@ -23,10 +34,12 @@ internal class WorldbookScanner(
     private val budgetChars: Int,
     private val expand: (String) -> String = { it },
     private val random: Random = Random.Default,
+    private val onEntriesLoaded: ((List<Lorebook>) -> Unit)? = null,
+    private val onPass: ((WorldbookScanPass) -> Unit)? = null,
 ) {
     private data class Candidate(val key: String, val entry: PromptInjection.RegexInjection)
 
-    fun scan(books: List<Lorebook>, chat: List<UIMessage>, extraScan: ScanContext): ScanResult {
+    fun scan(books: List<Lorebook>, chat: List<UIMessage>, extraScan: ScanContext, additionalScanText: String = ""): ScanResult {
         val state = WorldbookRuntimeState.conversation(conversationId)
         return synchronized(state) {
             if (state.characterId != extraScan.character.id) {
@@ -35,6 +48,7 @@ internal class WorldbookScanner(
             }
             val turn = state.tracker.observe(chat)
             state.frozen?.takeIf { state.frozenTurn == turn }?.let { return@synchronized it }
+            onEntriesLoaded?.invoke(books.filter { it.enabled })
             val candidates = books.filter { it.enabled }.flatMap { book ->
                 book.entries.filter { it.enabled }.map { Candidate("${book.id}:${it.id}", it) }
             }
@@ -42,7 +56,7 @@ internal class WorldbookScanner(
             val sticky = candidates.filter { turn <= (state.stickyUntil[it.key] ?: -1) }.mapTo(hashSetOf()) { it.key }
             val probabilityFailed = hashSetOf<String>()
             val groupWinners = hashSetOf<String>()
-            var recursiveText = ""
+            var recursiveText = additionalScanText
             var used = 0
             val budget = budgetChars.takeIf { it > 0 } ?: 8000
             // Initial scan plus at most three recursive passes. Rejected budget entries never feed recursion.
@@ -64,12 +78,18 @@ internal class WorldbookScanner(
                 }
                 val selected = selectGroups(hits, sticky, groupWinners).sortedByDescending { it.entry.priority }
                 val recursion = mutableListOf<String>()
+                val newEntries = if (onPass != null) mutableListOf<PromptInjection.RegexInjection>() else null
+                var overflowed = false
                 selected.forEach { c ->
                     val e = c.entry
                     val content = expand(e.content)
-                    if (!e.stIgnoreBudget && content.length > budget - used) return@forEach
+                    if (!e.stIgnoreBudget && content.length > budget - used) {
+                        overflowed = true
+                        return@forEach
+                    }
                     if (!e.stIgnoreBudget) used += content.length
                     activated[c.key] = c.copy(entry = e.copy(content = content))
+                    newEntries?.add(e.copy(content = content))
                     groupWinners += groups(e)
                     if (!e.stExcludeRecursion) recursion += content
                     if (c.key !in sticky) {
@@ -79,7 +99,20 @@ internal class WorldbookScanner(
                 }
                 // A later recursion gate may still activate using previously accumulated text.
                 // Skip empty intermediate levels without extending the three-level limit.
-                if (recursion.isEmpty() && candidates.none { it.key !in activated && it.entry.stDelayUntilRecursion in (level + 1)..3 }) break
+                val stop = recursion.isEmpty() && candidates.none { it.key !in activated && it.entry.stDelayUntilRecursion in (level + 1)..3 }
+                onPass?.invoke(WorldbookScanPass(
+                    level = level,
+                    nextLevel = (level + 1).takeIf { !stop && it <= 3 },
+                    candidates = hits.map { it.entry },
+                    selected = newEntries.orEmpty(),
+                    activated = activated.values.map { it.entry },
+                    sorted = books.filter { it.enabled }.flatMap { book -> book.entries.filter { it.enabled }.map { book to it } }
+                        .sortedByDescending { it.second.priority },
+                    availableLevels = candidates.map { it.entry.stDelayUntilRecursion }.filter { it in (level + 1)..3 }.distinct().sorted(),
+                    usedChars = used,
+                    overflowed = overflowed,
+                ))
+                if (stop) break
                 recursiveText += "\n" + recursion.joinToString("\n")
             }
             val entries = activated.values.sortedByDescending { it.entry.priority }

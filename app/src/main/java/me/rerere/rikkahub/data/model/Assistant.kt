@@ -1,9 +1,9 @@
 package me.rerere.rikkahub.data.model
 
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.KeepGeneratedSerializer
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KeepGeneratedSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
@@ -74,6 +74,8 @@ data class Assistant(
     val allowConversationSystemPrompt: Boolean = false, // 允许对话单独重写 system prompt
     // Legacy persisted field; conversation snapshots now own injection bindings.
     val allowConversationPromptInjection: Boolean = false,
+    @kotlinx.serialization.Transient
+    val tavernData: me.rerere.rikkahub.data.st.`import`.TavernCharacterData? = null,
 )
 
 @Serializable

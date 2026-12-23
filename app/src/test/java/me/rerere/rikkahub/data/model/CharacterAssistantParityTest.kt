@@ -11,7 +11,7 @@ import kotlin.uuid.Uuid
 
 class CharacterAssistantParityTest {
     private val special = setOf("tags", "systemPrompt", "useGlobalMemory", "memoryGroupId",
-        "allowConversationPromptInjection", "presetMessages")
+        "allowConversationPromptInjection", "presetMessages", "tavernData")
 
     @Test fun `every assistant property has an explicit role policy`() {
         val direct = setOf("id", "name", "avatar", "chatModelId", "useAssistantAvatar", "temperature", "topP",
@@ -41,6 +41,9 @@ class CharacterAssistantParityTest {
         assertFalse(assistant.useGlobalMemory || assistant.allowConversationPromptInjection)
         assertNull(assistant.memoryGroupId)
         assertTrue(assistant.tags.isEmpty())
+        assertNull(assistant.tavernData)
+        val withTavern = character.toAssistant(Settings(experimentalTavernRuntime = true, enableTavernMode = true))
+        assertEquals(me.rerere.rikkahub.data.st.runtime.cardView(character), withTavern.tavernData)
         val preset = UIMessage.assistant("explicit")
         assertEquals(listOf(preset), character.copy(presetMessages = listOf(preset)).toAssistant(Settings()).presetMessages)
     }

@@ -10,7 +10,7 @@ import kotlin.uuid.Uuid
 
 class GroupMemberAssistantParityTest {
     private val intentionallyUnset = setOf(
-        "useGlobalMemory", "memoryGroupId", "autoConsolidateMemory", "presetMessages", "quickMessageIds", "regexes", "messageTemplate",
+        "useGlobalMemory", "memoryGroupId", "autoConsolidateMemory", "presetMessages", "quickMessageIds", "regexes", "messageTemplate", "tavernData",
     )
     private val assigned = setOf("id", "name", "avatar", "useAssistantAvatar", "chatModelId", "tags", "streamOutput",
         "systemPrompt", "temperature", "topP", "maxTokens", "contextMessageLimit", "reasoningLevel", "toolApprovalMode",
@@ -31,6 +31,7 @@ class GroupMemberAssistantParityTest {
         assertTrue(assistant.enableWebSearch && assistant.enableRecentChatsReference && assistant.enableTimeReminder)
         assertEquals(12, assistant.timeReminderIntervalMinutes)
         assertNull(assistant.memoryGroupId)
+        assertNull(assistant.tavernData)
         assertFalse(assistant.allowConversationSystemPrompt || assistant.allowConversationPromptInjection)
         val legacy = JsonInstant.decodeFromString<Group>("{}")
         assertNull(legacy.workspaceId)

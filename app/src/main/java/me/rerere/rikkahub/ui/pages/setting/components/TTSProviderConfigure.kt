@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.setting.components
 
+import me.rerere.rikkahub.data.model.TtsVoiceCatalog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +45,7 @@ fun TTSProviderConfigure(
                 headlineContent = { Text(stringResource(R.string.setting_tts_page_provider_type)) },
                 supportingContent = { Text(stringResource(R.string.setting_tts_page_provider_type_description)) },
             ) {
+                val doubao = stringResource(R.string.tts_doubao)
                 SelectTextField(
                     value = when (setting) {
                         is TTSProviderSetting.OpenAI -> "OpenAI"
@@ -58,6 +60,7 @@ fun TTSProviderConfigure(
                         is TTSProviderSetting.ElevenLabs -> "ElevenLabs"
                         is TTSProviderSetting.FishAudio -> "Fish Audio"
                         is TTSProviderSetting.Volcengine -> "火山引擎"
+                        is TTSProviderSetting.Doubao -> doubao
                         is TTSProviderSetting.DeepSeek -> "DeepSeek"
                     },
                     options = TTSProviderSetting.Types,
@@ -77,6 +80,7 @@ fun TTSProviderConfigure(
                             TTSProviderSetting.FishAudio::class -> "Fish Audio"
                             TTSProviderSetting.Volcengine::class -> "火山引擎"
                             TTSProviderSetting.Step::class -> "Step"
+                            TTSProviderSetting.Doubao::class -> doubao
                             TTSProviderSetting.DeepSeek::class -> "DeepSeek"
                             else -> providerClass.simpleName ?: "Unknown"
                         }
@@ -140,6 +144,7 @@ fun TTSProviderConfigure(
 
                             TTSProviderSetting.Volcengine::class -> TTSProviderSetting.Volcengine(id = setting.id)
 
+                            TTSProviderSetting.Doubao::class -> TTSProviderSetting.Doubao(id = setting.id, name = doubao)
                             TTSProviderSetting.DeepSeek::class -> TTSProviderSetting.DeepSeek(id = setting.id)
 
                             else -> setting
@@ -179,6 +184,7 @@ fun TTSProviderConfigure(
                 is TTSProviderSetting.FishAudio -> fishAudioTTSItems(setting, onValueChange)
                 is TTSProviderSetting.Step -> stepTTSItems(setting, onValueChange)
                 is TTSProviderSetting.Volcengine -> volcengineTTSItems(setting, onValueChange)
+                is TTSProviderSetting.Doubao -> doubaoTTSItems(setting, onValueChange)
                 is TTSProviderSetting.DeepSeek -> deepSeekTTSItems(setting, onValueChange)
             }
         }
@@ -1386,6 +1392,132 @@ private fun CardGroupScope.deepSeekTTSItems(
             onOptionSelected = { (voiceId, _) -> onValueChange(setting.copy(voiceId = voiceId)) },
             optionToString = { (_, label) -> label },
             modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+private fun CardGroupScope.doubaoTTSItems(
+    setting: TTSProviderSetting.Doubao,
+    onValueChange: (TTSProviderSetting) -> Unit
+) {
+    // API Key
+    formItem(
+        headlineContent = { Text(stringResource(R.string.setting_tts_page_api_key)) },
+        supportingContent = { Text(stringResource(R.string.tts_doubao_api_key_desc)) }
+    ) {
+        OutlinedTextField(
+            value = setting.apiKey,
+            visualTransformation = PasswordVisualTransformation(),
+            onValueChange = { newApiKey ->
+                onValueChange(setting.copy(apiKey = newApiKey))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("ark-xxx") },
+        )
+    }
+
+    // Base URL (完整接口地址)
+    formItem(
+        headlineContent = { Text(stringResource(R.string.setting_tts_page_base_url)) },
+        supportingContent = { Text(stringResource(R.string.tts_doubao_base_url_desc)) }
+    ) {
+        OutlinedTextField(
+            value = setting.baseUrl,
+            onValueChange = { newBaseUrl ->
+                onValueChange(setting.copy(baseUrl = newBaseUrl))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional") }
+        )
+    }
+
+    // Resource ID
+    // 预设只列 seed-tts-2.0：Agent Plan Key 只开通 2.0，选 1.0 会报
+    // 45000030 [resource_id=volc.service_type.10029] not granted；
+    // 标准控制台 1.0 用户可手动输入
+    formItem(
+        headlineContent = { Text(stringResource(R.string.tts_doubao_resource)) },
+        supportingContent = { Text(stringResource(R.string.tts_doubao_resource_id_desc)) }
+    ) {
+        SelectTextField(
+            value = setting.resourceId,
+            options = listOf("seed-tts-2.0"),
+            onValueChange = { newId ->
+                onValueChange(setting.copy(resourceId = newId))
+            },
+            onOptionSelected = { newId ->
+                onValueChange(setting.copy(resourceId = newId))
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    // Speaker (音色)
+    // 2.0 音色 (_uranus/_saturn_bigtts) 配 seed-tts-2.0, 1.0 音色 (_mars_bigtts) 配 seed-tts-1.0
+    formItem(
+        headlineContent = { Text(stringResource(R.string.setting_tts_page_voice)) },
+        supportingContent = { Text(stringResource(R.string.tts_doubao_speaker_desc)) },
+    ) {
+        SelectTextField(
+            value = setting.speaker,
+            options = TtsVoiceCatalog.builtIn.filter { it.provider == "doubao" }.map { it.id },
+            onValueChange = { onValueChange(setting.copy(speaker = it)) },
+            onOptionSelected = { onValueChange(setting.copy(speaker = it)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    // Format
+    val formats = listOf("mp3", "wav", "pcm", "ogg", "opus")
+
+    formItem(
+        headlineContent = { Text(stringResource(R.string.tts_doubao_format)) }
+    ) {
+        SelectTextField(
+            value = setting.format,
+            options = formats,
+            onValueChange = { newFormat ->
+                onValueChange(setting.copy(format = newFormat))
+            },
+            onOptionSelected = { format ->
+                onValueChange(setting.copy(format = format))
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    // Sample Rate
+    val sampleRates = listOf(8000, 16000, 22050, 24000, 32000, 44100, 48000)
+
+    formItem(
+        headlineContent = { Text(stringResource(R.string.tts_doubao_rate)) }
+    ) {
+        SelectTextField(
+            value = setting.sampleRate.toString(),
+            options = sampleRates,
+            readOnly = true,
+            onOptionSelected = { rate ->
+                onValueChange(setting.copy(sampleRate = rate))
+            },
+            optionToString = { rate -> "$rate Hz" },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    // Speech Rate
+    formItem(
+        headlineContent = { Text(stringResource(R.string.setting_tts_page_speech_rate)) },
+        supportingContent = { Text(stringResource(R.string.tts_doubao_speech_rate_desc)) }
+    ) {
+        OutlinedNumberInput(
+            value = setting.speechRate,
+            onValueChange = { newRate ->
+                if (newRate in 0.2f..2.0f) {
+                    onValueChange(setting.copy(speechRate = newRate))
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.setting_tts_page_speech_rate)
         )
     }
 }

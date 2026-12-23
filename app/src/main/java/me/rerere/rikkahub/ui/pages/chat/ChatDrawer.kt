@@ -597,6 +597,14 @@ fun ChatDrawerContent(
                     },
                 )
 
+                if (settings.experimentalTavernRuntime && !pulseMode && !groupMode) {
+                    DrawerAction(
+                        icon = { Icon(HugeIcons.Settings03, null) },
+                        label = { Text(stringResource(R.string.tavern_title)) },
+                        onClick = { navController.navigate(Screen.Tavern) },
+                    )
+                }
+
                 Spacer(Modifier.weight(1f))
 
                 DrawerAction(

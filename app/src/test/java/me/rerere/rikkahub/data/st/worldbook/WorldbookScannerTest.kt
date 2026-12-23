@@ -94,4 +94,34 @@ class WorldbookScannerTest {
         }
         assertEquals(6, tracker.observe(listOf(UIMessage.assistant("no user left"))))
     }
+
+    @Test fun scanObserversUseRealPassesAndAreNotReplayedForFrozenTurn() {
+        val loaded = mutableListOf<List<Lorebook>>()
+        val passes = mutableListOf<WorldbookScanPass>()
+        val scanner = WorldbookScanner(Uuid.random(), 3, random = Random(7), onEntriesLoaded = loaded::add, onPass = passes::add)
+        val book = Lorebook(entries = listOf(entry("B", "start"), entry("C", "B"), entry("too long", "start")))
+        val history = listOf(UIMessage.user("start"))
+        val result = scanner.scan(listOf(book), history, ScanContext(character))
+        assertEquals(listOf("B", "C"), result.texts())
+        assertEquals(1, loaded.size)
+        assertEquals(listOf(0, 1, 2), passes.map { it.level })
+        assertTrue(passes.first().overflowed)
+        assertEquals(listOf("B"), passes.first().selected.map { it.content })
+        assertEquals(listOf("B", "C"), passes.last().activated.map { it.content })
+        assertEquals(2, passes.last().usedChars)
+        assertNull(passes.last().nextLevel)
+        assertEquals(result, scanner.scan(listOf(book), history, ScanContext(character)))
+        assertEquals(1, loaded.size)
+        assertEquals(3, passes.size)
+    }
+
+    @Test fun additionalScanTextDoesNotChangeRealTurnIdentityOrInsertMessages() {
+        val history = listOf(UIMessage.user("ordinary"))
+        val book = Lorebook(entries = listOf(entry("matched", "secret")))
+        val scanner = scanner()
+        assertEquals(listOf("matched"), scanner.scan(listOf(book), history, ScanContext(character), "secret").texts())
+        assertEquals(1, history.size)
+        assertEquals(listOf("matched"), scanner.scan(listOf(book), history, ScanContext(character)).texts())
+        assertTrue(scanner.scan(listOf(book), listOf(UIMessage.user("next")), ScanContext(character)).texts().isEmpty())
+    }
 }

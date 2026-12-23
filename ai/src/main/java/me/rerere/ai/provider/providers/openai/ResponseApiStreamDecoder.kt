@@ -20,7 +20,7 @@ import me.rerere.ai.util.json
 import me.rerere.ai.util.parseErrorDetail
 import me.rerere.common.http.jsonObjectOrNull
 
-internal class ResponseApiStreamDecoder : StreamChunkDecoder {
+internal class ResponseApiStreamDecoder(private val deepSeek: Boolean = false) : StreamChunkDecoder {
     private val state = ResponseStreamState()
 
     override fun accept(event: SseEvent): DecodeResult {
@@ -107,7 +107,7 @@ internal class ResponseApiStreamDecoder : StreamChunkDecoder {
                         emptyList()
                     }
                     else -> if (isOpenAIServerToolCall(type)) {
-                        state.startServerTool(item.toOpenAIServerTool())
+                        state.startServerTool(item.toOpenAIServerTool(deepSeek))
                     } else {
                         emptyList()
                     }
@@ -136,9 +136,10 @@ internal class ResponseApiStreamDecoder : StreamChunkDecoder {
                     "function_call" -> state.endTool(state.toolCallIdsByItemId.remove(id) ?: id)
                     "function_call_output" -> functionCallOutput(item)
                     else -> if (isOpenAIServerToolCall(type)) {
-                        val tool = item.toOpenAIServerTool()
+                        val tool = item.toOpenAIServerTool(deepSeek)
                         state.endServerTool(
                             id = tool.toolCallId,
+                            toolName = tool.toolName,
                             input = tool.input,
                             output = tool.output,
                             status = tool.status.takeUnless { it == ServerToolStatus.IN_PROGRESS }
@@ -246,7 +247,7 @@ internal class ResponseApiStreamDecoder : StreamChunkDecoder {
             "completed" -> state.endServerTool(itemId, status = ServerToolStatus.COMPLETED)
             "failed", "cancelled", "incomplete" ->
                 state.endServerTool(itemId, status = ServerToolStatus.FAILED)
-            else -> state.startServerTool(itemId, itemType.removeSuffix("_call"))
+            else -> state.startServerTool(itemId, responseToolName(itemType, deepSeek))
         }
     }
 
@@ -385,11 +386,12 @@ internal class ResponseApiStreamDecoder : StreamChunkDecoder {
             output: kotlinx.serialization.json.JsonElement? = null,
             status: ServerToolStatus,
             metadata: JsonObject? = null,
+            toolName: String? = null,
         ): List<StreamChunk> {
             openServerToolIds.remove(id)
             // 没收到开始事件时 part 在这里新建
             if (knownServerToolIds.add(id)) interruptTexts()
-            return listOf(StreamChunk.ServerToolEnd(id, input, output, status, metadata))
+            return listOf(StreamChunk.ServerToolEnd(id, input, output, status, metadata, toolName))
         }
 
         fun finish(

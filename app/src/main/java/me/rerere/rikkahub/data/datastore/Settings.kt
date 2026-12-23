@@ -3,6 +3,7 @@ package me.rerere.rikkahub.data.datastore
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import kotlinx.serialization.json.JsonElement
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.asr.ASRProviderSetting
@@ -50,6 +51,19 @@ data class Settings(
     val experimentalDeepSeekWeb: Boolean = false,
     val experimentalPresenceNextCheck: Boolean = false,
     val experimentalVoiceCall: Boolean = false,
+    val experimentalTavernRuntime: Boolean = false,
+    val experimentalPluginSystem: Boolean = false,
+    val experimentalNodeService: Boolean = false,
+    val experimentalMingli: Boolean = false,
+    val enableTavernMode: Boolean = false,
+    val tavernModeKeepTools: Boolean = false,
+    val tavernPresets: Map<String, JsonElement> = emptyMap(),
+    val tavernGlobalScripts: String = "[]",
+    val tavernGlobalScriptsEnabled: Boolean = true,
+    val tavernPresetScripts: String = "{}",
+    val tavernThirdPartyDisabled: Set<String> = emptySet(),
+    val tavernExtensionSettings: String = "{}",
+    val tavernSelectedPreset: String = "",
     val presenceToolsMigrated: Boolean = false,
     val displaySetting: DisplaySetting = DisplaySetting(),
     val networkSetting: NetworkSetting = NetworkSetting(),
@@ -314,3 +328,17 @@ internal fun DisplaySetting.normalizeLegacyBackgroundEffect(): DisplaySetting {
         this
     }
 }
+
+/** 安全模式只关闭运行开关，保留用户已经导入的内容和配置。 */
+internal fun Settings.withoutExperimentalFeatures(): Settings = copy(
+    experimentalCharacterMode = false,
+    experimentalDeepSeekWeb = false,
+    experimentalPresenceNextCheck = false,
+    experimentalVoiceCall = false,
+    experimentalTavernRuntime = false,
+    experimentalPluginSystem = false,
+    experimentalNodeService = false,
+    experimentalMingli = false,
+)
+
+internal val Settings.tavernActive: Boolean get() = experimentalTavernRuntime && enableTavernMode

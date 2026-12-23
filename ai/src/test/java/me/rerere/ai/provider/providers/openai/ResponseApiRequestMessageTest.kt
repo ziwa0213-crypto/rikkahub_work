@@ -12,11 +12,11 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.BuiltInTools
+import me.rerere.ai.provider.CustomBody
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
-import me.rerere.ai.provider.CustomBody
 import me.rerere.ai.ui.OpenAIReasoningMetadata
 import me.rerere.ai.ui.ReasoningType
 import me.rerere.ai.ui.ServerToolMetadata
@@ -382,13 +382,30 @@ class ResponseApiRequestMessageTest {
     fun `deepseek responses replay plaintext even alongside previous encrypted metadata`() {
         val provider = ProviderSetting.OpenAI(baseUrl = "https://api.deepseek.com/v1")
         val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(
-            UIMessagePart.Reasoning(reasoning = "actual thinking", reasoningType = ReasoningType.REASONING_TEXT,
-                metadata = OpenAIReasoningMetadata(reasoningId = "rs_ds", encryptedContent = "legacy").toMetadata()),
-            UIMessagePart.Text("answer")))
-        val body = api.buildRequestBody(provider, listOf(UIMessage.user("question"), message), createReasoningParams(), false)
-        assertFalse(body["include"]?.jsonArray.orEmpty().any { it.jsonPrimitive.content == "reasoning.encrypted_content" })
-        val reasoning = body["input"]!!.jsonArray.map { it.jsonObject }.first { it["type"]?.jsonPrimitive?.content == "reasoning" }
-        assertEquals("actual thinking", reasoning["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
+            UIMessagePart.Reasoning(
+                reasoning = "actual thinking",
+                reasoningType = ReasoningType.REASONING_TEXT,
+                metadata = OpenAIReasoningMetadata(reasoningId = "rs_ds", encryptedContent = "legacy").toMetadata()
+            ),
+            UIMessagePart.Text("answer")
+        ))
+        val body = api.buildRequestBody(
+            provider,
+            listOf(UIMessage.user("question"), message),
+            createReasoningParams(),
+            false
+        )
+        assertFalse(
+            body["include"]?.jsonArray.orEmpty().any { it.jsonPrimitive.content == "reasoning.encrypted_content" }
+        )
+        val reasoning = body["input"]!!.jsonArray.map { it.jsonObject }.first {
+            it["type"]?.jsonPrimitive?.content ==
+                "reasoning"
+        }
+        assertEquals(
+            "actual thinking",
+            reasoning["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content
+        )
         assertFalse(reasoning.containsKey("encrypted_content"))
         assertFalse(body["reasoning"]?.jsonObject?.containsKey("summary") == true)
         assertFalse(resolveResponseProviderCapabilities("relay.DeepSeek.example").supportEncryptedContent)
@@ -397,8 +414,18 @@ class ResponseApiRequestMessageTest {
 
     @Test
     fun `blank reasoning is omitted without losing assistant text`() {
-        val input = api.buildMessages(listOf(UIMessage.assistant("answer").copy(parts = listOf(
-            UIMessagePart.Reasoning(reasoning = "", reasoningType = ReasoningType.REASONING_TEXT), UIMessagePart.Text("answer")))))
+        val input = api.buildMessages(
+            listOf(
+                UIMessage.assistant(
+                    "answer"
+                ).copy(
+                    parts = listOf(
+                        UIMessagePart.Reasoning(reasoning = "", reasoningType = ReasoningType.REASONING_TEXT),
+                        UIMessagePart.Text("answer")
+                    )
+                )
+            )
+        )
         assertEquals(1, input.size)
         assertEquals("assistant", input.single().jsonObject["role"]!!.jsonPrimitive.content)
     }
@@ -409,63 +436,121 @@ class ResponseApiRequestMessageTest {
                 UIMessagePart.Reasoning(reasoning = "first", reasoningType = ReasoningType.REASONING_TEXT),
                 createExecutedTool("call_1", "test_tool", "{}", "result"),
             ) + emptyPart + UIMessagePart.Text("done"))
-            val params = TextGenerationParams(model = Model(modelId = "deepseek-reasoner",
-                abilities = listOf(ModelAbility.REASONING, ModelAbility.TOOL)), reasoningLevel = ReasoningLevel.AUTO,
-                tools = listOf(Tool("test_tool", "test", execute = { emptyList() })))
-            val body = api.buildRequestBody(ProviderSetting.OpenAI(baseUrl = "https://relay.example/v1"),
-                listOf(UIMessage.user("question"), message), params, false)
+            val params = TextGenerationParams(
+                model = Model(
+                    modelId = "deepseek-reasoner",
+                    abilities = listOf(ModelAbility.REASONING, ModelAbility.TOOL)
+                ),
+                reasoningLevel = ReasoningLevel.AUTO,
+                tools = listOf(Tool("test_tool", "test", execute = { emptyList() }))
+            )
+            val body = api.buildRequestBody(
+                ProviderSetting.OpenAI(baseUrl = "https://relay.example/v1"),
+                listOf(UIMessage.user("question"), message),
+                params,
+                false
+            )
             val input = body["input"]!!.jsonArray.map { it.jsonObject }
             val reasoning = input.filter { it["type"]?.jsonPrimitive?.content == "reasoning" }
             assertEquals(2, reasoning.size)
-            assertEquals("", reasoning.last()["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
+            assertEquals(
+                "",
+                reasoning.last()["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content
+            )
             assertTrue(reasoning.all { it.containsKey("id") && !it.containsKey("encrypted_content") })
-            assertEquals("reasoning", input[input.indexOfLast { it["role"]?.jsonPrimitive?.content == "assistant" } - 1]["type"]!!.jsonPrimitive.content)
-            for (provider in listOf(ProviderSetting.OpenAI(baseUrl = "https://api.openai.com/v1"),
-                ProviderSetting.OpenAI(baseUrl = "https://api.deepseek.com/v1"))) {
-                val normal = if (provider.baseUrl.contains("openai")) params.copy(model = params.model.copy(modelId = "gpt-5"))
-                    else params.copy(tools = emptyList())
+            assertEquals(
+                "reasoning",
+                input[input.indexOfLast {
+                    it["role"]?.jsonPrimitive?.content == "assistant"
+                } - 1]["type"]!!.jsonPrimitive.content
+            )
+            for (provider in listOf(
+                ProviderSetting.OpenAI(baseUrl = "https://api.openai.com/v1"),
+                ProviderSetting.OpenAI(baseUrl = "https://api.deepseek.com/v1")
+            )) {
+                val normal = if (provider.baseUrl.contains("openai")) {
+                    params.copy(model = params.model.copy(modelId = "gpt-5"))
+                } else {
+                    params.copy(tools = emptyList())
+                }
                 val previous = api.buildRequestBody(provider, listOf(UIMessage.assistant("done")), normal, false)
-                assertFalse(previous["input"]!!.jsonArray.any { it.jsonObject["type"]?.jsonPrimitive?.content == "reasoning" })
+                assertFalse(previous["input"]!!.jsonArray.any {
+                    it.jsonObject["type"]?.jsonPrimitive?.content ==
+                        "reasoning"
+                })
             }
         }
     }
 
     @Test fun `deepseek multi turn reasoning order and tool results hold in both stream modes and chat prefixes`() {
-        for (stream in listOf(false, true)) for (group in listOf(false, true)) {
-            val prefix = if (group) "[Alice] " else ""
-            val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(
-                UIMessagePart.Reasoning(reasoning = "first", reasoningType = ReasoningType.REASONING_TEXT),
-                UIMessagePart.Text(prefix + "search"),
-                createExecutedTool("one", "test_tool", "{}", "one-result"),
-                createExecutedTool("two", "test_tool", "{}", "two-result"),
-                UIMessagePart.Text(prefix + "again"),
-                createExecutedTool("three", "test_tool", "{}", "three-result"),
-                UIMessagePart.Text(prefix + "done")))
-            val params = TextGenerationParams(model = Model(modelId = "deepseek-reasoner",
-                abilities = listOf(ModelAbility.REASONING, ModelAbility.TOOL)), reasoningLevel = ReasoningLevel.AUTO,
-                tools = listOf(Tool("test_tool", "test", execute = { emptyList() })))
-            val input = api.buildRequestBody(ProviderSetting.OpenAI(baseUrl = "https://relay.example/v1"),
-                listOf(UIMessage.user("question"), message), params, stream)["input"]!!.jsonArray.map { it.jsonObject }
-            val types = input.map { it["type"]?.jsonPrimitive?.content ?: it["role"]!!.jsonPrimitive.content }
-            assertEquals(listOf("user", "reasoning", "assistant", "function_call", "function_call",
-                "function_call_output", "function_call_output", "reasoning", "assistant", "function_call",
-                "function_call_output", "reasoning", "assistant"), types)
-            val reasoning = input.filter { it["type"]?.jsonPrimitive?.content == "reasoning" }
-            assertEquals(listOf("first", "", ""), reasoning.map { it["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content })
-            assertEquals(listOf(prefix + "search", prefix + "again", prefix + "done"), input
-                .filter { it["role"]?.jsonPrimitive?.content == "assistant" }.map { it["content"]!!.jsonPrimitive.content })
+        for (stream in listOf(false, true)) {
+            for (group in listOf(false, true)) {
+                val prefix = if (group) "[Alice] " else ""
+                val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(
+                    UIMessagePart.Reasoning(reasoning = "first", reasoningType = ReasoningType.REASONING_TEXT),
+                    UIMessagePart.Text(prefix + "search"),
+                    createExecutedTool("one", "test_tool", "{}", "one-result"),
+                    createExecutedTool("two", "test_tool", "{}", "two-result"),
+                    UIMessagePart.Text(prefix + "again"),
+                    createExecutedTool("three", "test_tool", "{}", "three-result"),
+                    UIMessagePart.Text(prefix + "done")
+                ))
+                val params = TextGenerationParams(
+                    model = Model(
+                        modelId = "deepseek-reasoner",
+                        abilities = listOf(ModelAbility.REASONING, ModelAbility.TOOL)
+                    ),
+                    reasoningLevel = ReasoningLevel.AUTO,
+                    tools = listOf(Tool("test_tool", "test", execute = { emptyList() }))
+                )
+                val input = api.buildRequestBody(
+                    ProviderSetting.OpenAI(baseUrl = "https://relay.example/v1"),
+                    listOf(UIMessage.user("question"), message),
+                    params,
+                    stream
+                )["input"]!!.jsonArray.map { it.jsonObject }
+                val types = input.map { it["type"]?.jsonPrimitive?.content ?: it["role"]!!.jsonPrimitive.content }
+                assertEquals(listOf("user", "reasoning", "assistant", "function_call", "function_call",
+                    "function_call_output", "function_call_output", "reasoning", "assistant", "function_call",
+                    "function_call_output", "reasoning", "assistant"), types)
+                val reasoning = input.filter { it["type"]?.jsonPrimitive?.content == "reasoning" }
+                assertEquals(
+                    listOf("first", "", ""),
+                    reasoning.map { it["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content }
+                )
+                assertEquals(listOf(prefix + "search", prefix + "again", prefix + "done"), input
+                    .filter {
+                        it["role"]?.jsonPrimitive?.content == "assistant"
+                    }.map { it["content"]!!.jsonPrimitive.content })
+            }
         }
     }
 
     @Test fun `deepseek empty reasoning respects normal and custom disabled thinking`() {
         val provider = ProviderSetting.OpenAI(baseUrl = "https://api.deepseek.com/v1")
-        val params = TextGenerationParams(model = Model(modelId = "deepseek-chat", abilities = listOf(ModelAbility.REASONING, ModelAbility.TOOL)),
-            tools = listOf(Tool("test_tool", "test", execute = { emptyList() })), reasoningLevel = ReasoningLevel.OFF)
-        for ((enabled, request) in listOf(false to params, true to params.copy(customBody = listOf(CustomBody("thinking",
-            buildJsonObject { put("type", "enabled") })), model = params.model.copy(abilities = listOf(ModelAbility.TOOL))),
-            false to params.copy(reasoningLevel = ReasoningLevel.AUTO, customBody = listOf(CustomBody("thinking",
-                buildJsonObject { put("type", "disabled") }))))) {
-            val input = api.buildRequestBody(provider, listOf(UIMessage.assistant("answer")), request, false)["input"]!!.jsonArray
+        val params =
+            TextGenerationParams(
+                model = Model(modelId = "deepseek-chat", abilities = listOf(ModelAbility.REASONING, ModelAbility.TOOL)),
+                tools = listOf(Tool("test_tool", "test", execute = { emptyList() })),
+                reasoningLevel = ReasoningLevel.OFF
+            )
+        for ((enabled, request) in listOf(
+            false to params,
+            true to params.copy(customBody = listOf(CustomBody(
+                "thinking",
+                buildJsonObject { put("type", "enabled") }
+            )), model = params.model.copy(abilities = listOf(ModelAbility.TOOL))),
+            false to params.copy(reasoningLevel = ReasoningLevel.AUTO, customBody = listOf(CustomBody(
+                "thinking",
+                buildJsonObject { put("type", "disabled") }
+            )))
+        )) {
+            val input = api.buildRequestBody(
+                provider,
+                listOf(UIMessage.assistant("answer")),
+                request,
+                false
+            )["input"]!!.jsonArray
             assertEquals(enabled, input.any { it.jsonObject["type"]?.jsonPrimitive?.content == "reasoning" })
         }
     }
@@ -663,5 +748,54 @@ class ResponseApiRequestMessageTest {
             input = input,
             output = listOf(UIMessagePart.Text(output))
         )
+    }
+
+    @Test
+    fun `deepseek normalized read link keeps exact replay payload`() {
+        val raw = buildJsonObject {
+            put("type", "web_search_call")
+            put("id", "ds-read")
+            put("status", "completed")
+            put("kind", "read_link")
+            put("opaque_signature", "preserve-unchanged")
+            put("action", buildJsonObject { put("url", "https://example.org") })
+        }
+        val message = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.ServerTool(
+            toolCallId = "ds-read",
+            toolName = "deepseek_read_url",
+            status = ServerToolStatus.COMPLETED,
+            metadata = ServerToolMetadata(protocol = ServerToolProtocol.OPENAI_RESPONSES, call = raw).toMetadata(),
+        )))
+        assertEquals(raw, invokeBuildMessages(listOf(message)).single())
+    }
+
+    @Test fun `deepseek forced server search declaration survives search provider mode`() {
+        val search = createFunctionTool("search_web")
+        val base = TextGenerationParams(
+            model = Model(
+                modelId = "alias",
+                abilities = listOf(ModelAbility.TOOL, ModelAbility.REASONING)
+            ),
+            tools = listOf(search),
+            reasoningLevel = ReasoningLevel.AUTO
+        )
+        for (stream in listOf(false, true)) {
+            val request = api.buildRequestBody(
+                ProviderSetting.OpenAI(baseUrl = "https://api.deepseek.com/v1"),
+                listOf(UIMessage.user("hello")),
+                base,
+                stream
+            )
+            val types = request["tools"]!!.jsonArray.map { it.jsonObject["type"]!!.jsonPrimitive.content }
+            assertTrue(types.contains("deepseek_web_search"))
+            assertTrue(types.contains("function"))
+        }
+        val other = api.buildRequestBody(
+            ProviderSetting.OpenAI(baseUrl = "https://api.example.org/v1"),
+            listOf(UIMessage.user("hello")),
+            base,
+            false
+        )
+        assertFalse(other["tools"]!!.jsonArray.any { it.jsonObject["type"]?.jsonPrimitive?.content == "web_search" })
     }
 }

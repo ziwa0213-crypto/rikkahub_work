@@ -492,6 +492,11 @@ class StreamTraceReplayTest {
         putJsonArray("annotations") {
             annotations.forEach { annotation ->
                 when (annotation) {
+                    UIMessageAnnotation.Hidden -> add(buildJsonObject { put("type", "tavern_hidden") })
+                    is UIMessageAnnotation.TavernSpeaker -> add(buildJsonObject {
+                        put("type", "tavern_speaker")
+                        put("name", annotation.name)
+                    })
                     UIMessageAnnotation.PresenceInitiated -> add(buildJsonObject {
                         put("type", "presence_initiated")
                     })

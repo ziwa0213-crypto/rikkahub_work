@@ -1,5 +1,9 @@
 package me.rerere.rikkahub.ui.components.message
 
+import me.rerere.ai.ui.ServerToolMetadata
+import me.rerere.ai.ui.ServerToolProtocol
+import me.rerere.ai.ui.toMetadata
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.Json
 import me.rerere.ai.ui.ServerToolStatus
 import me.rerere.ai.ui.UIMessagePart
@@ -89,7 +93,7 @@ class ChatMessageToolsTest {
         val failure = tool(output = """{"error":{"code":"timeout"}}""").copy(status = ServerToolStatus.FAILED)
         val content = requireNotNull(failure.deepSeekContent())
         assertTrue(content.sources.isEmpty())
-        assertEquals("""{"code":"timeout"}""", content.error)
+        assertEquals("timeout", content.error)
         assertEquals("error", tool(output = """{"error":"error"}""").deepSeekContent()?.error)
     }
 
@@ -108,6 +112,24 @@ class ChatMessageToolsTest {
             "//example.org"
         )) {
             assertFalse(DeepSeekSource("title", url, null).canOpen)
+        }
+    }
+
+    @Test
+    fun `responses metadata renders only for deepseek including legacy names`() {
+        fun legacy(raw: String, protocol: ServerToolProtocol = ServerToolProtocol.OPENAI_RESPONSES) =
+            tool("web_search").copy(metadata = ServerToolMetadata(protocol, Json.parseToJsonElement(raw).jsonObject).toMetadata())
+        val search = """{"kind":"search","action":{"sources":[{"url":"https://test.org","title":"Title","snippet":"Body"}]}}"""
+        assertEquals("ds_search_web", legacy(search).localToolName())
+        assertEquals(DeepSeekSource("Title", "https://test.org", "Body"), legacy(search).deepSeekContent()?.sources?.single())
+        val read = legacy("""{"kind":"read_link","page":{"title":"Page","url":"https://test.org","snippet":"ignored"}}""")
+        assertEquals("ds_scrape_web", read.localToolName())
+        assertNull(read.deepSeekContent()?.sources?.single()?.snippet)
+        assertEquals("E", legacy("""{"kind":"deep_search","error":{"code":"E"}}""").deepSeekContent()?.error)
+        assertNull(legacy("""{"kind":"image_search"}""").deepSeekContent())
+        assertNull(legacy(search, ServerToolProtocol.ANTHROPIC_MESSAGES).deepSeekContent())
+        for (raw in listOf("{}", """{"kind":null}""", """{"kind":{}}""", """{"kind":""}""")) {
+            assertEquals("web_search", legacy(raw).localToolName())
         }
     }
 }

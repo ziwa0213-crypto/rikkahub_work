@@ -108,6 +108,25 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         plain(EXPERIMENTAL_VOICE_CALL, Settings::experimentalVoiceCall) {
             copy(experimentalVoiceCall = it)
         },
+        plain(
+            EXPERIMENTAL_TAVERN_RUNTIME,
+            Settings::experimentalTavernRuntime
+        ) { copy(experimentalTavernRuntime = it) },
+        plain(EXPERIMENTAL_PLUGIN_SYSTEM, Settings::experimentalPluginSystem) { copy(experimentalPluginSystem = it) },
+        plain(EXPERIMENTAL_NODE_SERVICE, Settings::experimentalNodeService) { copy(experimentalNodeService = it) },
+        plain(EXPERIMENTAL_MINGLI, Settings::experimentalMingli) { copy(experimentalMingli = it) },
+        plain(ENABLE_TAVERN_MODE, Settings::enableTavernMode) { copy(enableTavernMode = it) },
+        plain(TAVERN_MODE_KEEP_TOOLS, Settings::tavernModeKeepTools) { copy(tavernModeKeepTools = it) },
+        json(TAVERN_PRESETS, Settings::tavernPresets) { copy(tavernPresets = it) },
+        plain(TAVERN_GLOBAL_SCRIPTS, Settings::tavernGlobalScripts) { copy(tavernGlobalScripts = it) },
+        plain(
+            TAVERN_GLOBAL_SCRIPTS_ENABLED,
+            Settings::tavernGlobalScriptsEnabled
+        ) { copy(tavernGlobalScriptsEnabled = it) },
+        plain(TAVERN_PRESET_SCRIPTS, Settings::tavernPresetScripts) { copy(tavernPresetScripts = it) },
+        json(TAVERN_THIRD_PARTY_DISABLED, Settings::tavernThirdPartyDisabled) { copy(tavernThirdPartyDisabled = it) },
+        plain(TAVERN_EXTENSION_SETTINGS, Settings::tavernExtensionSettings) { copy(tavernExtensionSettings = it) },
+        plain(TAVERN_SELECTED_PRESET, Settings::tavernSelectedPreset) { copy(tavernSelectedPreset = it) },
         plain(PRESENCE_TOOLS_MIGRATED, Settings::presenceToolsMigrated) { copy(presenceToolsMigrated = it) },
 
         // 模型选择

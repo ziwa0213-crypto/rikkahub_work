@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.chat
 
+import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.ui.pages.home.isHomeTwoPane
 import me.rerere.rikkahub.ui.pages.home.visibleInImHome
 
@@ -764,6 +765,9 @@ private fun ChatPageContent(
     val deletedRole = conversation.isDeletedCharacterChat(setting)
     val pulseWorkspaceSetup = if (conversation.isPulseChat()) rememberPulseWorkspaceSetup(setting.pulse) else null
     val sessionActivity by vm.sessionActivity.collectAsStateWithLifecycle()
+    val tavernHost = rememberTavernHost(vm, conversation, setting, assistant)
+    val frontendMode by (tavernHost?.frontend ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsStateWithLifecycle()
+
 
     var previewMode by rememberSaveable { mutableStateOf(false) }
     val selectionState = rememberChatSelectionState()
@@ -837,7 +841,7 @@ private fun ChatPageContent(
         }
     }
 
-    val inputContent: @Composable (Boolean) -> Unit = { drawLiquidGlass ->
+    val baseInputContent: @Composable (Boolean) -> Unit = { drawLiquidGlass ->
         val messageQueue by vm.messageQueue.collectAsStateWithLifecycle()
         val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
         if (deletedRole) {
@@ -877,8 +881,19 @@ private fun ChatPageContent(
                         messageId = inputState.editingMessage!!,
                     )
                 } else {
-                    chatScrollAnchor.anchorNextUserMessage(conversation.messageNodes)
-                    vm.handleMessageSend(inputState.getContents())
+                    val contents = inputState.getContents()
+                    if (tavernHost != null) {
+                        inputState.clearInput()
+                        scope.launch {
+                            if (!executeTavernInput(tavernHost, contents)) {
+                                chatScrollAnchor.anchorNextUserMessage(conversation.messageNodes)
+                                vm.handleMessageSend(contents.map { if (it is UIMessagePart.Text && it.text.startsWith("//")) it.copy(text = it.text.drop(1)) else it })
+                            }
+                        }
+                    } else {
+                        chatScrollAnchor.anchorNextUserMessage(conversation.messageNodes)
+                        vm.handleMessageSend(contents)
+                    }
                 }
                 inputState.clearInput()
             },
@@ -898,7 +913,7 @@ private fun ChatPageContent(
             onUpdateAssistant = vm::updateAssistant,
             forceLiquidGlass = drawLiquidGlass,
             onInputHeightChanged = { height ->
-                if (inputHeightPx != height) inputHeightPx = height
+                if (tavernHost == null && inputHeightPx != height) inputHeightPx = height
             },
             onInputPanelBoundsChanged = if (drawLiquidGlass) { { x, y, size ->
                 val bounds = LiquidGlassInputBounds(x, y, size.width, size.height)
@@ -908,6 +923,15 @@ private fun ChatPageContent(
                 showFilesSheet = true
             },
         )
+    }
+
+    val inputContent: @Composable (Boolean) -> Unit = { glass ->
+        if (tavernHost != null) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { inputHeightPx = it.height }) {
+                TavernControls(tavernHost, vm, assistant)
+                baseInputContent(glass)
+            }
+        } else baseInputContent(glass)
     }
 
     val topBar: @Composable () -> Unit = {
@@ -972,7 +996,11 @@ private fun ChatPageContent(
             },
             containerColor = Color.Transparent,
         ) { innerPadding ->
-            ChatList(
+            val showFrontend = frontendMode && tavernHost != null && !previewMode && !selectionState.selecting &&
+                errors.isEmpty() && conversation.currentMessages.none { message -> message.parts.any { it is UIMessagePart.Tool } }
+            if (showFrontend) {
+                WebChatSurface(conversation, innerPadding) { tavernHost?.frontend?.value = false }
+            } else CompositionLocalProvider(LocalTavernConversation provides tavernHost?.chatKey) { ChatList(
                 innerPadding = if (useLiquidHost) PaddingValues(
                     start = innerPadding.calculateStartPadding(layoutDirection),
                     top = innerPadding.calculateTopPadding(),
@@ -1047,7 +1075,7 @@ private fun ChatPageContent(
                 onConversationSystemPromptChange = { newPrompt ->
                     vm.updateConversationSystemPrompt(newPrompt)
                 },
-            )
+            ) }
         }
 
         }

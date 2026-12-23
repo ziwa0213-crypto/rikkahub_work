@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.activity
 
+import me.rerere.rikkahub.data.datastore.withoutExperimentalFeatures
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -103,7 +104,8 @@ class SafeModeActivity : ComponentActivity() {
                 var importing by remember { mutableStateOf(false) }
                 var showImportConfirm by remember { mutableStateOf(false) }
                 var restoreStaged by remember { mutableStateOf(false) }
-                val busy = exporting || importing
+                var disablingExperiments by remember { mutableStateOf(false) }
+                val busy = exporting || importing || disablingExperiments
                 val scope = rememberCoroutineScope()
                 val context = LocalContext.current
                 // 崩溃后进不去主界面时的兜底：导出和备份页一样的完整备份包，之后能在备份页正常导入
@@ -204,6 +206,7 @@ class SafeModeActivity : ComponentActivity() {
                         )
 
                         Button(
+                            enabled = !disablingExperiments,
                             onClick = {
                                 startActivity(Intent(this@SafeModeActivity, RouteActivity::class.java))
                                 finish()
@@ -211,6 +214,30 @@ class SafeModeActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(stringResource(R.string.safe_mode_enter_app))
+                        }
+
+                        OutlinedButton(
+                            enabled = !busy && !clearing,
+                            onClick = {
+                                if (disablingExperiments) return@OutlinedButton
+                                disablingExperiments = true
+                                scope.launch {
+                                    try {
+                                        settingsStore.update { it.withoutExperimentalFeatures() }
+                                        startActivity(Intent(this@SafeModeActivity, RouteActivity::class.java))
+                                        finish()
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, R.string.safe_mode_disable_failed, Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        disablingExperiments = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.safe_mode_disable_experimental))
                         }
 
                         OutlinedButton(

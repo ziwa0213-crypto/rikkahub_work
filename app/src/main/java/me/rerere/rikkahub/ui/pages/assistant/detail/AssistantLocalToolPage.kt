@@ -111,6 +111,7 @@ internal fun AssistantLocalToolContent(
     showBrowser: Boolean = true,
     showPhoneUse: Boolean = true,
     showPresence: Boolean = false,
+    showSingleChatTools: Boolean = true,
     onUpdate: (Assistant) -> Unit
 ) {
     val context = LocalContext.current
@@ -284,6 +285,22 @@ internal fun AssistantLocalToolContent(
                 title = R.string.assistant_page_local_tools_screen_time_title,
                 description = R.string.assistant_page_local_tools_screen_time_desc,
             )
+            if (showSingleChatTools && shizukuSettings.experimentalPluginSystem) {
+                toolItem(
+                    option = LocalToolOption.PluginAuthor,
+                    icon = HugeIcons.JavaScript,
+                    title = R.string.plugin_author_option,
+                    description = R.string.plugin_author_info,
+                )
+            }
+            if (showSingleChatTools && shizukuSettings.experimentalMingli) {
+                toolItem(
+                    option = LocalToolOption.Mingli,
+                    icon = HugeIcons.Calendar03,
+                    title = R.string.mingli_title,
+                    description = R.string.mingli_desc,
+                )
+            }
             if (showPresence) {
                 toolItem(
                     option = LocalToolOption.PresenceNow,

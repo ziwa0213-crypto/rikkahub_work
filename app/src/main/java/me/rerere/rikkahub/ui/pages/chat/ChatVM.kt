@@ -377,6 +377,11 @@ class ChatVM(
         chatService.sendMessage(_conversationId, content, answer)
     }
 
+    internal fun contextString(id: Int): String = context.getString(id)
+
+    internal suspend fun applyTavernChanges(expected: Conversation, updatesJson: String): Boolean =
+        chatService.applyTavernChanges(expected, updatesJson)
+
     fun handleMessageEdit(parts: List<UIMessagePart>, messageId: Uuid) {
         if (parts.isEmptyInputMessage()) return
         analytics.logEvent("ai_edit_message", null)

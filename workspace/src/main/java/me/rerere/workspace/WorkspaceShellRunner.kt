@@ -46,6 +46,7 @@ data class WorkspaceShellContext(
     val shellCompatibilityMode: Boolean = false,
     /** Short-lived command helpers exposed only to this foreground process. */
     val commandPathEntries: List<String> = emptyList(),
+    val stdoutLimit: Int = MAX_OUTPUT_CHARS,
 )
 
 class HostShellRunner : WorkspaceShellRunner {
@@ -54,7 +55,7 @@ class HostShellRunner : WorkspaceShellRunner {
             .directory(context.workingDir)
             .redirectErrorStream(false)
             .start()
-        return process.readResult(context.timeoutMillis, context.stdin)
+        return process.readResult(context.timeoutMillis, context.stdin, context.stdoutLimit)
     }
 
     private fun defaultShell(): String =
@@ -68,9 +69,10 @@ const val MAX_OUTPUT_CHARS = 128 * 1024
 fun Process.readResult(
     timeoutMillis: Long,
     stdin: ByteArray? = null,
+    stdoutLimit: Int = MAX_OUTPUT_CHARS,
     terminate: Process.() -> Unit = { destroyForcibly() },
 ): WorkspaceCommandResult {
-    val stdout = StreamCollector(inputStream)
+    val stdout = StreamCollector(inputStream, stdoutLimit.coerceIn(1, 2 * 1024 * 1024))
     val stderr = StreamCollector(errorStream)
     val stdinWriter = stdin?.let { bytes -> StreamWriter(outputStream, bytes) }
     if (stdinWriter == null) {

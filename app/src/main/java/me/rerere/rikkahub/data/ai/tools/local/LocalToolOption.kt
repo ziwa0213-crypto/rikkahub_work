@@ -61,4 +61,12 @@ sealed class LocalToolOption {
     @Serializable
     @SerialName("presence_notifications")
     data object PresenceNotifications : LocalToolOption()
+
+    @Serializable
+    @SerialName("mingli")
+    data object Mingli : LocalToolOption()
+
+    @Serializable
+    @SerialName("plugin_author")
+    data object PluginAuthor : LocalToolOption()
 }

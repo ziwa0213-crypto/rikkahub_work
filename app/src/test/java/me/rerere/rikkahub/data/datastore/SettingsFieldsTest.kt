@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.descriptors.elementNames
+import kotlinx.serialization.json.JsonPrimitive
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.asr.ASRProviderSetting
@@ -87,6 +88,12 @@ class SettingsFieldsTest {
         assertEquals(true, settings.dynamicColor)
         assertEquals(8080, settings.webServerPort)
         assertFalse(settings.experimentalVoiceCall)
+        assertFalse(settings.experimentalTavernRuntime)
+        assertFalse(settings.experimentalPluginSystem)
+        assertFalse(settings.experimentalNodeService)
+        assertFalse(settings.experimentalMingli)
+        assertFalse(settings.enableTavernMode)
+        assertEquals(emptyMap<String, JsonPrimitive>(), settings.tavernPresets)
     }
 
     @Test
@@ -148,6 +155,19 @@ private val SAMPLE = Settings(
     experimentalCharacterMode = true,
     experimentalPresenceNextCheck = true,
     experimentalVoiceCall = true,
+    experimentalTavernRuntime = true,
+    experimentalPluginSystem = true,
+    experimentalNodeService = true,
+    experimentalMingli = true,
+    enableTavernMode = true,
+    tavernModeKeepTools = true,
+    tavernPresets = mapOf("preset" to JsonPrimitive("fixture")),
+    tavernGlobalScripts = "[{}]",
+    tavernGlobalScriptsEnabled = false,
+    tavernPresetScripts = "{\"preset\":[]}",
+    tavernThirdPartyDisabled = setOf("fixture"),
+    tavernExtensionSettings = "{\"fixture\":true}",
+    tavernSelectedPreset = "preset",
     presenceToolsMigrated = true,
     shizukuCapabilities = setOf("screenshot", "dumpsys"),
     defaultMode = UiMode.ROLE,
@@ -250,6 +270,19 @@ private val STORED_KEYS = setOf(
     "experimental_character_mode",
     "experimental_presence_next_check",
     "experimental_voice_call",
+    "experimental_tavern_runtime",
+    "experimental_plugin_system",
+    "experimental_node_service",
+    "experimental_mingli",
+    "enable_tavern_mode",
+    "tavern_mode_keep_tools",
+    "tavern_presets",
+    "tavern_global_scripts",
+    "tavern_global_scripts_enabled",
+    "tavern_preset_scripts",
+    "tavern_third_party_disabled",
+    "tavern_extension_settings",
+    "tavern_selected_preset",
     "presence_tools_migrated",
     "shizuku_capabilities",
     "experimental_deepseek_web",

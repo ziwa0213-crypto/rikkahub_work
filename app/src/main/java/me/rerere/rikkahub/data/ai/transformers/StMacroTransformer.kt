@@ -17,6 +17,11 @@ internal class CharacterStTurn(
     private val conversationId: Uuid,
     private val registry: MacroStoreRegistry,
     initialHistory: List<UIMessage>,
+    sharedVariables: VariableStores? = null,
+    private val onWorldbookScan: ((List<me.rerere.rikkahub.data.model.Lorebook>, ScanResult) -> Unit)? = null,
+    private val onWorldbookLoaded: ((List<me.rerere.rikkahub.data.model.Lorebook>) -> Unit)? = null,
+    private val onWorldbookPass: ((WorldbookScanPass) -> Unit)? = null,
+    private val additionalScanText: () -> String = { "" },
 ) : InputMessageTransformer {
     private var turnHistory = initialHistory
     private var historyCaptured = false
@@ -28,7 +33,7 @@ internal class CharacterStTurn(
     private val cache = mutableMapOf<String, String>()
     private var outlets: Map<String, String> = emptyMap()
     private val scripts = mergeActiveRegexScripts(character.stRegexScripts, settings.stRegexScripts)
-    private val variables = VariableStores(
+    private val variables = sharedVariables ?: VariableStores(
         local = registry.store("conversation:$conversationId") { settings.stVariables["conversation:$conversationId"].orEmpty() },
         global = registry.store("global") { settings.stVariables["global"].orEmpty() },
     )
@@ -59,7 +64,8 @@ internal class CharacterStTurn(
             protected.forEach { (token, original) -> expanded = expanded.replace(token, original) }
             RegexScriptEngine.getRegexedString(expanded, scripts, RegexPlacement.WORLD_INFO, isPrompt = true,
                 substitute = { expand(it, turnHistory) })
-        }).scan(books, turnHistory, ScanContext(character, persona))
+        }, onEntriesLoaded = onWorldbookLoaded, onPass = onWorldbookPass).scan(books, turnHistory, ScanContext(character, persona), additionalScanText())
+        onWorldbookScan?.invoke(books, scan)
         outlets = scan.outlets
         repeat(3) { outlets = outlets.mapValues { (_, value) -> resolveOutlets(value) } }
         val expanded = messages.mapIndexed { messageIndex, message -> message.copy(parts = message.parts.mapIndexed { index, part ->

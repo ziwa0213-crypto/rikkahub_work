@@ -536,4 +536,66 @@ class ResponseApiStreamDecoderTest {
             event = payload["type"]?.jsonPrimitive?.content,
             data = json.encodeToString(payload),
         )).chunks
+
+    @Test
+    fun `final kind overrides early default even without an item start`() {
+        for (deepSeek in listOf(true, false)) {
+            for (kind in listOf("read_link", "search", "deep_search", "image_search", "deep_image_search", null)) {
+                val expected = when {
+                    !deepSeek -> "web_search"
+                    kind == "read_link" -> "deepseek_read_url"
+                    else -> "deepseek_web_search"
+                }
+                val raw = buildJsonObject {
+                    put("type", "web_search_call")
+                    put("id", "s")
+                    put("status", "completed")
+                    if (kind != null) put("kind", kind)
+                    put("signature", "original")
+                }
+                val body = buildJsonObject { put("output", buildJsonArray { add(raw) }) }
+                val parsed = api.parseResponseOutput(body, deepSeek).message.parts.single() as UIMessagePart.ServerTool
+                assertEquals(expected, parsed.toolName)
+                assertEquals(raw, parsed.metadataAs<ServerToolMetadata>()?.call)
+                for (first in listOf(
+                    null,
+                    """{"type":"response.web_search_call.in_progress","item_id":"s"}""",
+                    """{"type":"response.output_item.added","item":{"id":"s","type":"web_search_call"}}"""
+                )) {
+                    val decoder = ResponseApiStreamDecoder(deepSeek)
+                    val events = listOfNotNull(first, """{"type":"response.output_item.done","item":$raw}""")
+                    val chunks = events.flatMap { decoder.accept(SseEvent(data = it)).chunks }
+                    if (first != null) {
+                        assertEquals(
+                            if (deepSeek) "deepseek_web_search" else "web_search",
+                            (chunks.first() as StreamChunk.ServerToolStart).toolName
+                        )
+                    }
+                    val messages = chunks.fold(listOf(UIMessage.user("question")), StreamChunkHandler()::handle)
+                    val tool = messages.last().parts.single() as UIMessagePart.ServerTool
+                    assertEquals(expected, tool.toolName)
+                    assertEquals(raw, tool.metadataAs<ServerToolMetadata>()?.call)
+                    assertEquals(ServerToolStatus.COMPLETED, tool.status)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `legacy trace without kind uses configured dialect`() {
+        val path = "/stream-traces/generated/openai-responses/deepseek-responses-server-tool/events.jsonl"
+        val decoder = ResponseApiStreamDecoder(deepSeek = true)
+        val handler = StreamChunkHandler()
+        var messages = listOf(UIMessage.user("Q"))
+        requireNotNull(javaClass.getResourceAsStream(path)).bufferedReader().useLines { lines ->
+            lines.forEach { line ->
+                val data = json.parseToJsonElement(line).jsonObject["data"]!!.jsonPrimitive.content
+                decoder.accept(SseEvent(data = data)).chunks.forEach { messages = handler.handle(messages, it) }
+            }
+        }
+        val tools = messages.last().parts.filterIsInstance<UIMessagePart.ServerTool>()
+        assertTrue(tools.isNotEmpty())
+        assertTrue(tools.all { it.toolName == "deepseek_web_search" })
+        assertTrue(messages.last().usesDeepSeekServerTools())
+    }
 }

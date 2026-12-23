@@ -300,6 +300,27 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         )
                         ShizukuSettingsItem(context) { navController.navigate(Screen.Shizuku) }
                     }
+                    if (settings.experimentalTavernRuntime) {
+                        item(
+                            onClick = { navController.navigate(Screen.Tavern) },
+                            leadingContent = { CardGroupIcon(HugeIcons.Bookshelf01) },
+                            headlineContent = { Text(stringResource(R.string.tavern_title)) },
+                        )
+                    }
+                    if (settings.experimentalPluginSystem) {
+                        item(
+                            onClick = { navController.navigate(Screen.PluginManage) },
+                            leadingContent = { CardGroupIcon(HugeIcons.Package) },
+                            headlineContent = { Text(stringResource(R.string.plugin_manage_title)) },
+                        )
+                    }
+                    if (settings.experimentalNodeService) {
+                        item(
+                            onClick = { navController.navigate(Screen.NodeService) },
+                            leadingContent = { CardGroupIcon(HugeIcons.ServerStack01) },
+                            headlineContent = { Text(stringResource(R.string.node_page_title)) },
+                        )
+                    }
                 }
             }
 
@@ -333,6 +354,30 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         onCheckedChange = { checked -> vm.updateSettings { it.copy(experimentalVoiceCall = checked) } },
                         headlineContent = { Text(stringResource(R.string.voice_call_title)) },
                         supportingContent = { Text(stringResource(R.string.voice_call_description)) },
+                    )
+                    switchItem(
+                        checked = settings.experimentalTavernRuntime,
+                        onCheckedChange = { checked -> vm.updateSettings { it.copy(experimentalTavernRuntime = checked) } },
+                        headlineContent = { Text(stringResource(R.string.setting_experimental_tavern_runtime)) },
+                        supportingContent = { Text(stringResource(R.string.setting_experimental_tavern_runtime_desc)) },
+                    )
+                    switchItem(
+                        checked = settings.experimentalPluginSystem,
+                        onCheckedChange = { checked -> vm.updateSettings { it.copy(experimentalPluginSystem = checked) } },
+                        headlineContent = { Text(stringResource(R.string.setting_experimental_plugin_system)) },
+                        supportingContent = { Text(stringResource(R.string.setting_experimental_plugin_system_desc)) },
+                    )
+                    switchItem(
+                        checked = settings.experimentalNodeService,
+                        onCheckedChange = { checked -> vm.updateSettings { it.copy(experimentalNodeService = checked) } },
+                        headlineContent = { Text(stringResource(R.string.setting_experimental_node_service)) },
+                        supportingContent = { Text(stringResource(R.string.setting_experimental_node_service_desc)) },
+                    )
+                    switchItem(
+                        checked = settings.experimentalMingli,
+                        onCheckedChange = { checked -> vm.updateSettings { it.copy(experimentalMingli = checked) } },
+                        headlineContent = { Text(stringResource(R.string.setting_experimental_mingli)) },
+                        supportingContent = { Text(stringResource(R.string.setting_experimental_mingli_desc)) },
                     )
                 }
             }

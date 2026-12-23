@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import me.rerere.tts.model.AudioChunk
 import me.rerere.tts.model.TTSRequest
 import me.rerere.tts.provider.providers.DeepSeekTTSProvider
+import me.rerere.tts.provider.providers.DoubaoTTSProvider
 import me.rerere.tts.provider.providers.ElevenLabsTTSProvider
 import me.rerere.tts.provider.providers.FishAudioTTSProvider
 import me.rerere.tts.provider.providers.GeminiTTSProvider
@@ -31,6 +32,7 @@ class TTSManager(private val context: Context) {
     private val elevenLabsProvider = ElevenLabsTTSProvider()
     private val fishAudioProvider = FishAudioTTSProvider()
     private val volcengineProvider = VolcengineTTSProvider()
+    private val doubaoProvider by lazy { DoubaoTTSProvider() }
     private val deepSeekProvider = DeepSeekTTSProvider()
 
     fun generateSpeech(
@@ -50,6 +52,7 @@ class TTSManager(private val context: Context) {
             is TTSProviderSetting.FishAudio -> fishAudioProvider.generateSpeech(context, providerSetting, request)
             is TTSProviderSetting.Step -> stepProvider.generateSpeech(context, providerSetting, request)
             is TTSProviderSetting.Volcengine -> volcengineProvider.generateSpeech(context, providerSetting, request)
+            is TTSProviderSetting.Doubao -> doubaoProvider.generateSpeech(context, providerSetting, request)
             is TTSProviderSetting.DeepSeek -> deepSeekProvider.generateSpeech(context, providerSetting, request)
         }
     }
@@ -72,6 +75,7 @@ class TTSManager(private val context: Context) {
             is TTSProviderSetting.FishAudio -> fishAudioProvider.promptGuidance
             is TTSProviderSetting.Step -> stepProvider.promptGuidance
             is TTSProviderSetting.Volcengine -> volcengineProvider.promptGuidance
+            is TTSProviderSetting.Doubao -> doubaoProvider.promptGuidance
             is TTSProviderSetting.DeepSeek -> deepSeekProvider.promptGuidance
         }
     }

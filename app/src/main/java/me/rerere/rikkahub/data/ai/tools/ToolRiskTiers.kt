@@ -25,6 +25,8 @@ private val HITL_TOOLS = setOf("ask_user")
 private val ALWAYS_CONFIRM_TOOLS = setOf("send_sms")
 
 private val TIERS: Map<String, (JsonElement) -> ToolTier> = mapOf(
+    "mingli" to { _ -> ToolTier.L0_READ },
+    "mingli_guide" to { _ -> ToolTier.L0_READ },
     "shizuku_force_stop" to { _ -> ToolTier.L3_REWRITE },
     "shizuku_kill_all" to { _ -> ToolTier.L3_REWRITE },
     "shizuku_settings_put" to { _ -> ToolTier.L3_REWRITE },
@@ -88,6 +90,7 @@ private val TIERS: Map<String, (JsonElement) -> ToolTier> = mapOf(
 )
 
 fun tierOf(toolName: String, args: JsonElement): ToolTier = when {
+    (toolName.startsWith("plugin_") || toolName.startsWith("tavern_")) -> ToolTier.L3_REWRITE
     toolName.startsWith(MCP_PREFIX) -> ToolTier.L3_REWRITE
     else -> TIERS[toolName]?.invoke(args) ?: DEFAULT_TIER
 }

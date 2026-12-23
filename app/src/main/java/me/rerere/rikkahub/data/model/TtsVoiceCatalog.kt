@@ -15,6 +15,7 @@ object TtsVoiceCatalog {
         voices("gemini", "Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus Umbriel Algieba Despina Erinome Algenib Rasalgethi Laomedeia Achernar Alnilam Schedar Gacrux Pulcherrima Achird Zubenelgenubi Vindemiatrix Sadachbia Sadaltager Sulafat")
         voices("minimax", "male-qn-qingse male-qn-jingying male-qn-badao male-qn-daxuesheng female-shaonv female-yujie female-chengshu female-tianmei audiobook_male_1 audiobook_female_1 cartoon_pig")
         voices("volcengine", "zh_female_vv_uranus_bigtts")
+        voices("doubao", "zh_male_kuailexiaodong_uranus_bigtts zh_female_cancan_uranus_bigtts zh_female_tianmeitaozi_uranus_bigtts zh_female_tianmeixiaoyuan_uranus_bigtts zh_female_qingxinnvsheng_uranus_bigtts zh_female_gaolengyujie_uranus_bigtts zh_female_shuangkuaisisi_uranus_bigtts zh_female_sajiaoxuemei_uranus_bigtts zh_female_qiaopinv_uranus_bigtts zh_female_popo_uranus_bigtts zh_female_peiqi_uranus_bigtts zh_female_sophie_uranus_bigtts zh_female_jitangnv_uranus_bigtts zh_female_mizai_saturn_bigtts")
         voices("deepseek", "stella tide")
         voices("groq", "austin natalie kailin")
     }
@@ -24,6 +25,7 @@ object TtsVoiceCatalog {
         is TTSProviderSetting.Gemini -> "gemini"
         is TTSProviderSetting.MiniMax -> "minimax"
         is TTSProviderSetting.Volcengine -> "volcengine"
+        is TTSProviderSetting.Doubao -> "doubao"
         is TTSProviderSetting.DeepSeek -> "deepseek"
         is TTSProviderSetting.Groq -> "groq"
         else -> provider.javaClass.simpleName.lowercase()
@@ -34,6 +36,7 @@ object TtsVoiceCatalog {
         is TTSProviderSetting.Gemini -> provider.voiceName
         is TTSProviderSetting.MiniMax -> provider.voiceId
         is TTSProviderSetting.Volcengine -> provider.speaker
+        is TTSProviderSetting.Doubao -> provider.speaker
         is TTSProviderSetting.DeepSeek -> provider.voiceId
         is TTSProviderSetting.Groq -> provider.voice
         is TTSProviderSetting.Qwen -> provider.voice
@@ -50,6 +53,7 @@ object TtsVoiceCatalog {
         is TTSProviderSetting.Gemini -> provider.copy(voiceName = voice)
         is TTSProviderSetting.MiniMax -> provider.copy(voiceId = voice)
         is TTSProviderSetting.Volcengine -> provider.copy(speaker = voice)
+        is TTSProviderSetting.Doubao -> provider.copy(speaker = voice)
         is TTSProviderSetting.DeepSeek -> provider.copy(voiceId = voice)
         is TTSProviderSetting.Groq -> provider.copy(voice = voice)
         is TTSProviderSetting.Qwen -> provider.copy(voice = voice)

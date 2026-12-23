@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.components.message
 
+import me.rerere.rikkahub.ui.pages.chat.LocalTavernConversation
+import me.rerere.rikkahub.ui.pages.chat.TavernMixedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -285,6 +287,7 @@ fun ChatMessage(
                 onUserMessageClick = if (message.role == MessageRole.USER) onEdit else null,
                 stDepth = stDepth,
                 stConversationId = stConversationId,
+                stMessageKey = node.id.toString(),
             )
             }
 
@@ -400,6 +403,7 @@ private fun MessagePartsBlock(
     onUserMessageClick: (() -> Unit)? = null,
     stDepth: Int? = null,
     stConversationId: String? = null,
+    stMessageKey: String = "",
 ) {
     val context = LocalContext.current
     // 消息输出HapticFeedback
@@ -527,7 +531,10 @@ private fun MessagePartsBlock(
                         // 只有正在生成的最后一段文字可能停在没写完的语法上
                         val streamingText = loading && block.index == parts.lastIndex
                         val textContent = @Composable {
-                            if (role == MessageRole.USER) {
+                            if (role == MessageRole.ASSISTANT && stConversationId != null &&
+                                LocalTavernConversation.current == stConversationId) {
+                                TavernMixedContent(displayText, stMessageKey + ":" + block.index, streamingText)
+                            } else if (role == MessageRole.USER) {
                                 ChatMessageBubble(
                                     role = role,
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = settings.displaySetting.bubbleOpacity),

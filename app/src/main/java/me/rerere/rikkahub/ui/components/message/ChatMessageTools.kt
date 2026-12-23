@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.components.message
 
+import me.rerere.ai.ui.ServerToolMetadata
+import me.rerere.ai.ui.metadataAs
+import me.rerere.ai.ui.deepSeekWebToolName
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -85,7 +88,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.DurationUnit
 
 /** 只在思考步骤中使用别名，消息和回传的工具名保持原值。 */
-internal fun UIMessagePart.ServerTool.localToolName(): String = when (toolName) {
+internal fun UIMessagePart.ServerTool.localToolName(): String = when (deepSeekWebToolName()) {
     "deepseek_web_search" -> "ds_search_web"
     "deepseek_read_url" -> "ds_scrape_web"
     else -> toolName
@@ -100,7 +103,7 @@ internal data class DeepSeekToolContent(val sources: List<DeepSeekSource>, val e
 
 internal fun UIMessagePart.ServerTool.deepSeekContent(): DeepSeekToolContent? {
     if (localToolName() == toolName) return null
-    val result = output?.jsonObjectOrNull ?: return null
+    val result = output?.jsonObjectOrNull ?: metadataAs<ServerToolMetadata>()?.call ?: return null
 
     fun JsonObject.source(includeSnippet: Boolean): DeepSeekSource? {
         val url = stringOrNull("url").orEmpty().trim()
@@ -111,7 +114,9 @@ internal fun UIMessagePart.ServerTool.deepSeekContent(): DeepSeekToolContent? {
     }
 
     val sources = buildList {
-        result["sources"]?.jsonArrayOrNull?.forEach { entry ->
+        val entries = result["sources"]?.jsonArrayOrNull
+            ?: result["action"]?.jsonObjectOrNull?.get("sources")?.jsonArrayOrNull
+        entries?.forEach { entry ->
             entry.jsonObjectOrNull?.source(includeSnippet = true)?.let { add(it) }
         }
         result["page"]?.jsonObjectOrNull?.source(includeSnippet = false)?.let { add(it) }
@@ -119,6 +124,7 @@ internal fun UIMessagePart.ServerTool.deepSeekContent(): DeepSeekToolContent? {
     val error = when (val value = result["error"]) {
         null, JsonNull -> null
         is JsonPrimitive -> value.content.takeIf { it.isNotBlank() }
+        is JsonObject -> value.stringOrNull("code")?.takeIf { it.isNotBlank() } ?: value.toString()
         else -> value.toString()
     }
     if (sources.isEmpty() && error == null) return null
@@ -130,7 +136,7 @@ fun ChainOfThoughtScope.ChatMessageServerToolStep(tool: UIMessagePart.ServerTool
     val loading = !tool.isFinished
     val failed = tool.status == ServerToolStatus.FAILED
     val localName = tool.localToolName()
-    val details = remember(tool.toolName, tool.output) { tool.deepSeekContent() }
+    val details = remember(tool) { tool.deepSeekContent() }
     ChainOfThoughtStep(
         icon = {
             if (loading) {

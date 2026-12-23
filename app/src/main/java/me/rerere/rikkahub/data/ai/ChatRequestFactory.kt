@@ -1,5 +1,17 @@
 package me.rerere.rikkahub.data.ai
 
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.st.runtime.TavernTurn
+import me.rerere.rikkahub.data.st.runtime.TavernVariableStore
+import me.rerere.rikkahub.data.st.runtime.TavernMacroStore
+import me.rerere.rikkahub.data.st.runtime.TavernWorldInfoEvents
+import me.rerere.rikkahub.data.st.runtime.StWorldInfoOutlets
+import me.rerere.rikkahub.data.st.macro.VariableStores
+import me.rerere.rikkahub.data.datastore.tavernActive
+import me.rerere.ai.provider.BuiltInTools
+import me.rerere.ai.provider.ModelAbility
+import me.rerere.ai.provider.providers.isDeepSeekDialect
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import android.content.Context
 import android.util.Log
 import me.rerere.rikkahub.data.st.macro.CharacterMacroStorage
@@ -106,8 +118,10 @@ class ChatTurnContext(
     val character: Character? = null,
     val presenceToolsEnabled: Boolean = true,
     val voiceCall: Boolean = false,
+    val runtimeExtensionsAllowed: Boolean = true,
 ) {
     internal var stTurn: CharacterStTurn? = null
+    internal var tavernTurn: TavernTurn? = null
 }
 
 internal data class ChatTurnRoute(
@@ -150,6 +164,7 @@ class ChatRequestFactory(
     templateTransformer: TemplateTransformer,
     workspaceRepository: WorkspaceRepository,
     private val macroStorage: CharacterMacroStorage,
+    private val settingsStore: SettingsStore,
 ) {
     private val inputTransformers: List<InputMessageTransformer> = listOf(
         TimeReminderTransformer,
@@ -177,6 +192,7 @@ class ChatRequestFactory(
         mode: AssistantMode = conversation.assistantMode(settings),
         presenceToolsEnabled: Boolean = true,
         voiceCall: Boolean = false,
+        allowTavern: Boolean = true,
     ): ChatTurnContext {
         // 模型、思考级别、搜索、工具等以会话上固定的配置为准
         check(!conversation.isDeletedCharacterChat(settings)) { context.getString(R.string.character_deleted) }
@@ -218,14 +234,54 @@ class ChatRequestFactory(
                 mode = mode,
                 allowPhoneUse = route.allowPhoneUse,
                 presenceToolsEnabled = presenceToolsEnabled,
+                allowRuntimeExtensions = allowTavern && !voiceCall,
             ),
             isGroupChat = mode == AssistantMode.GROUP,
             pulseInstruction = resolvePulseInstruction(conversation, pulseInstruction),
             character = route.character,
             presenceToolsEnabled = presenceToolsEnabled,
             voiceCall = voiceCall && roleOwned,
+            runtimeExtensionsAllowed = allowTavern && !voiceCall,
         ).also { turn ->
-            turn.stTurn = route.character?.let { CharacterStTurn(it, settings, conversation.id, macroStorage.registry, conversation.currentMessages) }
+            val tavern = allowTavern && !voiceCall && settings.tavernActive && presenceToolsEnabled && mode in setOf(AssistantMode.WORK, AssistantMode.ROLE)
+            if (tavern) {
+                TavernVariableStore.ensureInitialized(context)
+                TavernVariableStore.importLegacy(
+                    settings.stVariables["global"].orEmpty(),
+                    mapOf(conversation.id.toString() to settings.stVariables["conversation:${conversation.id}"].orEmpty()),
+                )
+                turn.tavernTurn = TavernTurn(settings, assistant, conversation.id.toString()) {
+                    settingsStore.settingsFlow.value.tavernActive
+                }
+            }
+            turn.stTurn = route.character?.let { CharacterStTurn(it, settings, conversation.id, macroStorage.registry, conversation.currentMessages,
+                additionalScanText = { turn.tavernTurn?.scanText.orEmpty() },
+                sharedVariables = if (tavern) VariableStores(TavernMacroStore(conversation.id.toString()), TavernMacroStore(null)) else null,
+                onWorldbookLoaded = if (tavern) { books ->
+                    turn.tavernTurn?.event(TavernWorldInfoEvents.EVENT_ENTRIES_LOADED,
+                        TavernWorldInfoEvents.entriesLoadedPayload(emptyList(), books.flatMap { it.entries }))
+                } else null,
+                onWorldbookPass = if (tavern) { pass ->
+                    turn.tavernTurn?.event(TavernWorldInfoEvents.EVENT_SCAN_DONE,
+                        TavernWorldInfoEvents.scanDonePayload(
+                            loopCount = pass.level + 1,
+                            currentState = if (pass.level == 0) 0 else 1,
+                            nextState = if (pass.nextLevel == null) -1 else 1,
+                            newAll = pass.candidates, newSuccessful = pass.selected,
+                            activatedEntries = pass.activated,
+                            activatedText = pass.activated.joinToString("\n") { it.content },
+                            sortedEntriesJson = TavernWorldInfoEvents.sortedEntriesJson(pass.sorted),
+                            recursionLevel = pass.level, availableLevels = pass.availableLevels,
+                            budget = pass.usedChars, overflowed = pass.overflowed,
+                        ))
+                } else null,
+                onWorldbookScan = if (tavern) { _, scan ->
+                    StWorldInfoOutlets.publish(conversation.id.toString(), scan.outlets)
+                    turn.tavernTurn?.event("world_info_activated", TavernWorldInfoEvents.entryArray(
+                        scan.byPosition.values.flatten().filterIsInstance<me.rerere.rikkahub.data.model.PromptInjection.RegexInjection>()
+                    ).toString())
+                } else null,
+            ) }
         }
     }
 
@@ -285,11 +341,12 @@ class ChatRequestFactory(
                 // AgentLoop turns tool exceptions into tool outputs. Refuse here, before execution,
                 // so the app can show its persistent ErrorCard instead of silently swallowing it.
                 validateDeepSeekWebToolCalls(turn.providerSetting, message)
-                return finishTransform(message.transformNewParts(newPartsFrom) {
+                val finished = finishTransform(message.transformNewParts(newPartsFrom) {
                     it.transforms(outputTransformers, context, turn.model, turn.assistant, turn.settings)
                         .visualTransforms(outputTransformers, context, turn.model, turn.assistant, turn.settings)
                         .onGenerationFinish(outputTransformers, context, turn.model, turn.assistant, turn.settings)
                 })
+                return turn.tavernTurn?.finish(finished, newPartsFrom) ?: finished
             }
 
             override suspend fun pendingParts() = takePendingParts()
@@ -327,7 +384,7 @@ class ChatRequestFactory(
         messages: List<UIMessage>,
         compressPrompt: String,
     ): String {
-        val (requestMessages, params) = buildStep(turn, messages.withoutVideoParts())
+        val (requestMessages, params) = buildStep(turn, messages.withoutVideoParts(), tavernHooks = false)
         // 压缩指令不经过输入转换器，模板转换器会把其中的花括号当成模板语法
         val compressionMessages = requestMessages + UIMessage.user(compressPrompt)
         val budget = requireCompressionBudget(turn.model, compressionMessages, params.tools)
@@ -393,10 +450,15 @@ class ChatRequestFactory(
         messages: List<UIMessage>,
         processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
         contextMessageLimit: Int = turn.assistant.contextMessageLimit,
+        tavernHooks: Boolean = true,
     ): StepRequest {
         val assistant = turn.assistant
         turn.stTurn?.captureHistory(messages)
-        val prompt = buildSystemPrompt(turn, messages)
+        if (tavernHooks) turn.tavernTurn?.beforePrepare()
+        val pluginPrompt = if (tavernHooks && turn.runtimeExtensionsAllowed && turn.settings.experimentalPluginSystem && turn.presenceToolsEnabled &&
+            !turn.isGroupChat && turn.pulseInstruction == null && turn.assistant.id != me.rerere.rikkahub.data.model.PULSE_ASSISTANT_ID
+        ) chatToolFactory.pluginPrompt() else ""
+        val prompt = buildSystemPrompt(turn, messages) + if (pluginPrompt.isBlank()) "" else "\n\n$pluginPrompt"
         val clientContext = buildClientContext().takeIf { LocalToolOption.ClientContext in assistant.localTools }
         val latestReminder = usesLatestReminder(turn.providerSetting, turn.model.modelId)
         val requestMessages = buildList {
@@ -421,7 +483,24 @@ class ChatRequestFactory(
                     override suspend fun transform(ctx: me.rerere.rikkahub.data.ai.transformers.TransformerContext, messages: List<UIMessage>) =
                         me.rerere.rikkahub.data.ai.transformers.transformMessages(messages, ctx.assistant.copy(lorebookIds = emptySet()), ctx.settings.modeInjections, emptyList())
                 }) else listOf(transformer)
-                } } ?: roleTransformers
+                } } ?: if (tavernHooks && turn.tavernTurn != null) roleTransformers.map { transformer ->
+                    if (transformer !== PromptInjectionTransformer) transformer else object : InputMessageTransformer {
+                        override suspend fun transform(ctx: TransformerContext, messages: List<UIMessage>): List<UIMessage> {
+                            val books = ctx.settings.lorebooks.filter { it.enabled && it.id in ctx.assistant.lorebookIds }
+                            turn.tavernTurn?.event(TavernWorldInfoEvents.EVENT_ENTRIES_LOADED,
+                                TavernWorldInfoEvents.entriesLoadedPayload(books.flatMap { it.entries }, emptyList()))
+                            val rows = me.rerere.rikkahub.data.ai.transformers.collectInjections(
+                                messages, ctx.assistant, ctx.settings.modeInjections, ctx.settings.lorebooks,
+                                turn.tavernTurn?.scanText.orEmpty(),
+                            )
+                            turn.tavernTurn?.event("world_info_activated", TavernWorldInfoEvents.entryArray(
+                                rows.filterIsInstance<me.rerere.rikkahub.data.model.PromptInjection.RegexInjection>()
+                            ).toString())
+                            return me.rerere.rikkahub.data.ai.transformers.applyInjections(
+                                messages, rows.sortedByDescending { it.priority }.groupBy { it.position })
+                        }
+                    }
+                } else roleTransformers
             },
             context = context,
             model = turn.model,
@@ -430,7 +509,8 @@ class ChatRequestFactory(
             processingStatus = processingStatus,
             workspaceCwd = turn.workspaceCwd,
         ).expandNotices()
-        validateVideoInput(turn.providerSetting, turn.model, requestMessages)
+        val finalMessages = if (tavernHooks) turn.tavernTurn?.prepare(requestMessages) ?: requestMessages else requestMessages
+        validateVideoInput(turn.providerSetting, turn.model, finalMessages)
         val params = TextGenerationParams(
             model = turn.model,
             temperature = assistant.temperature,
@@ -449,7 +529,7 @@ class ChatRequestFactory(
             sessionId = turn.conversationId.toString(),
             clientContext = clientContext.takeIf { latestReminder },
         )
-        return StepRequest(requestMessages, params)
+        return StepRequest(finalMessages, params)
     }
 }
 
@@ -467,6 +547,7 @@ internal fun buildSystemPrompt(turn: ChatTurnContext, messages: List<UIMessage>)
     if (effectiveSystemPrompt.isNotBlank()) append(effectiveSystemPrompt)
     appendPulseInstruction(this, turn.pulseInstruction)
     appendPresenceInstruction(this, turn.character, turn.presenceToolsEnabled)
+    appendDeepSeekSearchConstraint(this, turn)
     if (turn.voiceCall && turn.character != null) {
         appendLine()
         appendLine(me.rerere.rikkahub.ui.pages.chat.VOICE_CALL_OUTPUT_RULES.trimIndent())
@@ -481,6 +562,28 @@ internal fun buildSystemPrompt(turn: ChatTurnContext, messages: List<UIMessage>)
         appendLine()
         append(tool.systemPrompt(turn.model, messages))
     }
+}
+
+internal const val DEEPSEEK_NO_BUILTIN_SEARCH_INSTRUCTION =
+    "【联网搜索】\n" +
+        "本轮没有选择 DeepSeek 内置搜索。请求里的 deepseek_web_search 只是接口要求的声明，不要调用它，" +
+        "也不要调用 deepseek_read_url 等其他 DeepSeek 服务端工具。\n" +
+        "- 需要联网搜索时，只用 search_web 工具；需要读取网页时，只用 scrape_web 工具。\n" +
+        "- 如果工具列表里没有 search_web / scrape_web，说明本轮未开启联网，直接按已有知识回答并如实说明无法联网。"
+
+internal fun appendDeepSeekSearchConstraint(target: StringBuilder, turn: ChatTurnContext) {
+    val model = turn.model
+    if (BuiltInTools.Search in model.tools || turn.tools.isEmpty() || ModelAbility.TOOL !in model.abilities) return
+    if (ModelAbility.REASONING !in model.abilities || turn.assistant.reasoningLevel == ReasoningLevel.OFF) return
+    val url = when (val provider = turn.providerSetting) {
+        is ProviderSetting.OpenAI -> provider.baseUrl
+        is ProviderSetting.Claude -> provider.baseUrl
+        is ProviderSetting.Google -> provider.baseUrl
+        else -> return
+    }
+    if (!isDeepSeekDialect(url.toHttpUrlOrNull()?.host.orEmpty(), model.modelId)) return
+    if (target.isNotEmpty()) target.appendLine().appendLine()
+    target.append(DEEPSEEK_NO_BUILTIN_SEARCH_INSTRUCTION)
 }
 
 internal fun appendPresenceInstruction(target: StringBuilder, character: Character?, presenceToolsEnabled: Boolean) {

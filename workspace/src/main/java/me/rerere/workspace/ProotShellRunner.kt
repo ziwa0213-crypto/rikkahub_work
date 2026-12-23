@@ -33,7 +33,11 @@ class ProotShellRunner(
             .start()
         return try {
             // 超时或取消时直接结束, 不留宽限期: 调用方已经不再等这条命令
-            process.readResult(context.timeoutMillis, context.stdin) { terminateProot(this, pidFile) }
+            process.readResult(
+                context.timeoutMillis,
+                context.stdin,
+                context.stdoutLimit
+            ) { terminateProot(this, pidFile) }
         } finally {
             pidFile.delete()
         }

@@ -31,7 +31,8 @@ class TtsVoiceCatalogTest {
     }
     @Test fun noProviderDisablesCallAndCatalogIsScopedAndBounded() {
         assertNull(TtsVoiceCatalog.resolve(Character(), emptyList(), null))
-        assertTrue(TtsVoiceCatalog.builtIn.size in 50..60)
+        assertEquals(53, TtsVoiceCatalog.builtIn.count { it.provider != "doubao" })
+        assertEquals(14, TtsVoiceCatalog.builtIn.count { it.provider == "doubao" })
         assertEquals(TtsVoiceCatalog.builtIn.size, TtsVoiceCatalog.builtIn.distinctBy { it.provider to it.id }.size)
     }
 }

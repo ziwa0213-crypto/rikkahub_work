@@ -732,6 +732,21 @@ class ChatService(
      * 加载会话后在最新状态上修改并落库。
      * 删除消息或切换分支也可能解除工具审批阻塞，落库后重新检查队列。
      */
+    internal suspend fun applyTavernChanges(expected: Conversation, updatesJson: String): Boolean =
+        withLoadedSession(expected.id, createIfMissing = false) { session ->
+            var changed = false
+            val latestSettings = settingsStore.awaitLoaded()
+            if (!latestSettings.experimentalTavernRuntime || !latestSettings.enableTavernMode) return@withLoadedSession false
+            session.tryUpdate { latest ->
+                if (session.isGenerating || latest.assistantId != expected.assistantId || latest.messageNodes != expected.messageNodes ||
+                    latest.isGroupChat() || latest.isPulseChat()) return@tryUpdate null
+                val greetings = latestSettings.characters.firstOrNull { it.id == latest.assistantId }?.alternateGreetings.orEmpty()
+                me.rerere.rikkahub.data.st.runtime.applyTavernChatUpdates(latest, updatesJson, greetings)?.also { changed = true }
+            }
+            if (changed) session.flush()
+            changed
+        }
+
     private suspend fun mutate(conversationId: Uuid, transform: (Conversation) -> Conversation): Conversation =
         withLoadedSession(conversationId) { session ->
             session.update(transform)
@@ -1151,6 +1166,7 @@ class ChatService(
             val turn = requestFactory.createContext(settings, conversation, mode = conversation.assistantMode(settings),
                 voiceCall = session.voiceCallReply != null)
             turn.stTurn?.captureHistory(target.history)
+            turn.tavernTurn?.event("generation_started")
             senderName = if (turn.assistant.useAssistantAvatar) {
                 turn.assistant.name.ifEmpty { context.getString(R.string.assistant_page_default_assistant) }
             } else {
@@ -1211,6 +1227,7 @@ class ChatService(
                     session.processingStatus.value = null
                     // 可能被取消了，或者意外结束，兜底保存
                     val finished = session.finishGeneration()
+                    turn.tavernTurn?.event(if (finishReason == null) "generation_stopped" else "generation_ended")
                     // 生成结束：取消 Live Update 通知，后台时发送完成通知
                     if (finishReason != null) appEventBus.emit(
                         AppEvent.ChatGenerationEnded(
@@ -1888,7 +1905,7 @@ class ChatService(
         val turn = requestFactory.createContext(settings, conversation,
             assistantOverride = member?.toAssistant(checkNotNull(group)),
             memoryScope = group?.let { "grp:" + it.id + ":" + conversation.id },
-            mode = conversation.assistantMode(settings))
+            mode = conversation.assistantMode(settings), allowTavern = false)
         val prompt = buildCompressPrompt(
             additionalPrompt = additionalPrompt,
             locale = Locale.getDefault().displayName,

@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.di
 
+import me.rerere.rikkahub.plugin.ui.PluginViewModel
 import me.rerere.rikkahub.ui.pages.assistant.AssistantVM
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantDetailVM
 import me.rerere.rikkahub.ui.pages.backup.BackupVM
@@ -54,6 +55,7 @@ val viewModelModule = module {
     viewModelOf(::HomeVM)
     viewModelOf(::ProfileVM)
     viewModelOf(::SettingVM)
+    viewModelOf(::PluginViewModel)
     viewModelOf(::DebugVM)
     viewModelOf(::HistoryVM)
     viewModelOf(::AssistantVM)
