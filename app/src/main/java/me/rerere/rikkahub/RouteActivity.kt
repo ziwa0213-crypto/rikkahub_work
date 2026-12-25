@@ -967,6 +967,7 @@ class RouteActivity : ComponentActivity() {
                             }
                         }
                     )
+                    TTSController(modifier = Modifier.matchParentSize())
                     if (BuildConfig.DEBUG) {
                         Text(
                             text = "[开发模式]",

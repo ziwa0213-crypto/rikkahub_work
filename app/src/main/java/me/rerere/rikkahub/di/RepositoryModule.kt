@@ -33,7 +33,7 @@ val repositoryModule = module {
     single { RootfsIndexClient(get(), File(get<Context>().cacheDir, "rootfs-index.json")) }
     single { RootfsCatalog(get(), get<AppScope>()) }
     single {
-        ConversationRepository(get(), get(), get(), get(), get(), get())
+        ConversationRepository(get(), get(), get(), get(), get(), get(), get())
     }
 
     single {

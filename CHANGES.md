@@ -1,3 +1,13 @@
+# 2026-12-24：资源瘦身与合并上游 3.4.1
+
+- 合并上游 3.4.1，目标版本为 `3.4.1-work.1 / versionCode 226`，DB35 保持。
+- 将体积较大的 `st-runtime` 从 APK 静态资源改为首次使用时按需下载；固定提交、文件大小和 SHA-256，支持下载进度、失败重试、单飞下载、临时目录、原子替换和 zip-slip 防护。
+- 酒馆 WebView 与 Node host 改从 `filesDir/st-runtime` 读取；设置页新增运行时资源状态和下载入口。
+- 删除四个不再使用的命理旧资源，保留旧工作区对这四个路径的兼容校验豁免，不放宽其它完整性检查。
+- GitHub Debug/Release Kotlin、13 模块 JVM 与 SpotlessCheck 通过：2,394 项中 2,391 通过、3 项缺外部样本跳过，0 失败。
+
+本批只做源码和离线验证，不执行 Play、Lint、assemble，不生成 APK/AAB/源码 ZIP，不提交、推送、打 tag 或发布。新增运行时目录不在旧备份白名单内，迁移前请保留原始导入包和完整应用数据。详见 `docs/resource-slimming-and-upstream-3.4.1-20261224.md`。
+
 # 2026-12-22：DeepSeek Responses 修正与 F024 第五期
 
 - 修复 DeepSeek Responses 搜索/阅读链接识别、结束事件补名、来源摘要和上下文统计；保留实际计费用量、原始回传和协议工具声明。普通搜索商约束为软提示。

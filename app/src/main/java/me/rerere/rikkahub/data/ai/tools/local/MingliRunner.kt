@@ -88,6 +88,12 @@ internal class MingliConflict : Exception("Workspace chart assets changed")
 
 /** Files are seeded only when absent. Treat user edits as untrusted, never replace or execute them as a read tool. */
 internal class MingliFiles(manifest: List<String>, private val openAsset: (String) -> InputStream) {
+    private val removedLegacy = setOf(
+        "js/de440s.bsp",
+        "js/node-jhora-engine.js",
+        "js/horoscope-engine.js",
+        "js/lunar-engine.js",
+    )
     private val assets = manifest.associate { line ->
         val name = line.substringAfter("  ")
         require(name.startsWith("mingli/") || name.startsWith("character/"))
@@ -151,7 +157,9 @@ internal class MingliFiles(manifest: List<String>, private val openAsset: (Strin
         }) {
             if (file.isDirectory) continue
             safe(file)
-            val expected = assets[file.relativeTo(dir).invariantSeparatorsPath] ?: throw MingliConflict()
+            val rel = file.relativeTo(dir).invariantSeparatorsPath
+            if (rel in removedLegacy) continue
+            val expected = assets[rel] ?: throw MingliConflict()
             if (!file.isFile || file.length() > 40L * 1024 * 1024) throw MingliConflict()
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->

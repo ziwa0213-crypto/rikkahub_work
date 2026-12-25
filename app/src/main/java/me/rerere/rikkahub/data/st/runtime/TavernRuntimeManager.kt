@@ -19,6 +19,11 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -115,6 +120,8 @@ object TavernRuntimeManager {
     // 延迟创建：JVM 单元测试（android.jar 桩）下 Looper.getMainLooper() 会抛 "not mocked"，
     // 静态初始化失败会导致整个类不可用；改为首次 post 时再创建。
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val assetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var assetLoadJob: Job? = null
     val json = Json { ignoreUnknownKeys = true }
     private val logs = ConcurrentLinkedQueue<String>()
     private val _lastJsResult = MutableStateFlow<JsResult?>(null)
@@ -568,6 +575,23 @@ object TavernRuntimeManager {
         val captured = live ?: return
         if (webView != null) return
         val ctx = context.applicationContext
+        if (!TavernRuntimeAssets.isInstalled(ctx)) {
+            synchronized(this) {
+                if (assetLoadJob?.isActive != true) {
+                    assetLoadJob = assetScope.launch {
+                        try {
+                            TavernRuntimeAssets.ensure(ctx)
+                            ensureStarted(ctx)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            appendLog("error", "Tavern runtime assets unavailable: ${e.message ?: "download failed"}")
+                        }
+                    }
+                }
+            }
+            return
+        }
         mainHandler.post {
             if (live !== captured || webView != null) return@post
             runCatching { createWebView(ctx) }.onFailure { appendLog("error", "Cannot create runtime WebView") }
@@ -681,6 +705,9 @@ object TavernRuntimeManager {
         return try {
             if (assetPath.endsWith("index.html") && indexFirstByteAtMs == 0L) {
                 indexFirstByteAtMs = System.currentTimeMillis()
+            }
+            if (assetPath.startsWith("st-runtime/")) {
+                return openFileResponse(TavernRuntimeAssets.fileFor(ctx, assetPath) ?: return null)
             }
             val length = runCatching { ctx.assets.openFd(assetPath).use { it.length } }.getOrNull()
             val stream = ctx.assets.open(assetPath)

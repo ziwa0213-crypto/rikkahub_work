@@ -8,14 +8,11 @@ const libs = new Set([
   "astronomy-engine",
   "caelus-birth",
   "caelus-engine",
-  "horoscope-engine",
   "iching-shifa-engine",
   "iztro-engine",
   "kaabalah-engine",
   "liuren-engine",
-  "lunar-engine",
   "natalengine-engine",
-  "node-jhora-engine",
   "qimen-engine",
   "taixuan-engine",
   "ziwei-nihai"
@@ -32,12 +29,6 @@ run("globalThis.window=globalThis; globalThis.self=globalThis;");
 function evaluate({ lib, code }) {
   if (!libs.has(lib) || typeof code !== "string") throw new Error("Invalid engine request");
   if (!loaded.has(lib)) {
-    if (lib === "node-jhora-engine") {
-      const bytes = fs.readFileSync(__dirname + "/de440s.bsp");
-      const bsp = run("new Uint8Array(" + bytes.length + ")");
-      bsp.set(bytes);
-      context.__nodejhora_bsp = bsp;
-    }
     run(fs.readFileSync(__dirname + "/" + lib + ".js", "utf8"));
     loaded.add(lib);
   }

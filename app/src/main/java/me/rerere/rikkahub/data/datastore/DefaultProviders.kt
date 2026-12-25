@@ -8,12 +8,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import me.rerere.ai.provider.BalanceOption
-import me.rerere.ai.provider.Model
-import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ProviderSetting
-import me.rerere.ai.provider.providers.deepseekweb.DeepSeekWebModels
 import me.rerere.ai.provider.QuotaQuery
+import me.rerere.ai.provider.providers.deepseekweb.DeepSeekWebModels
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import kotlin.uuid.Uuid
@@ -51,7 +48,7 @@ val DEFAULT_PROVIDERS = listOf(
                     append("提供 OpenAI、Claude、Google Gemini 等主流模型的高并发和稳定服务")
                     appendLine()
                     append("官网：")
-                    withLink(LinkAnnotation.Url("https://aihubmix.com?aff=pG7r")) {
+                    withLink(LinkAnnotation.Url("https://aihubmix.com")) {
                         withStyle(SpanStyle(MaterialTheme.colorScheme.primary)) {
                             append("https://aihubmix.com")
                         }
@@ -86,7 +83,7 @@ val DEFAULT_PROVIDERS = listOf(
                         "APIMart 是专注 AI 图片/视频生成的低价 API 平台，GPT-Image-2 低至 $0.006/张，1 美元可出图 160+ 张。图片、视频一套异步 API 通吃，提交任务拿 ID、回调取结果，跑批万张不超时、换模型不改代码。按量付费、无月费。"
                     )
                     appendLine()
-                    withLink(LinkAnnotation.Url("https://go.apimart.ai/gh-rikkahub")) {
+                    withLink(LinkAnnotation.Url("https://apimart.ai")) {
                         withStyle(SpanStyle(MaterialTheme.colorScheme.primary)) {
                             append("通过此注册链接注册即可开用")
                         }
@@ -255,9 +252,7 @@ val DEFAULT_PROVIDERS = listOf(
             )
         },
         shortDescription = {
-            Text(
-                text = "Claude、Codex、Gemini 等中继服务，1:1 充值"
-            )
+            Text("Claude、Codex、Gemini 等中继服务，1:1 充值")
         },
     ),
     ProviderSetting.OpenAI(
@@ -274,7 +269,7 @@ val DEFAULT_PROVIDERS = listOf(
                         "MaruCode 是一家偶尔做做慈善的小破站 API，自营号池，主要提供 Codex、Claude Code、GPT Image 等主流模型，支持 Websocket 协议，明码标价(Codex 0.25x, CC 1.5x)，透明汇率(1:1)。"
                     )
                     appendLine()
-                    withLink(LinkAnnotation.Url("https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub")) {
+                    withLink(LinkAnnotation.Url("https://api.muteki.site/register")) {
                         withStyle(SpanStyle(MaterialTheme.colorScheme.primary)) {
                             append("新用户注册送 2 刀")
                         }
@@ -315,6 +310,33 @@ val DEFAULT_PROVIDERS = listOf(
             Text("主要为 RP 玩家服务的站点")
         },
     ),
+    ProviderSetting.OpenAI(
+        id = Uuid.parse("12570f38-c170-4ef6-b92c-d02f5646902a"),
+        name = "砂糖酒馆",
+        baseUrl = "https://ai.ota1245.top/v1",
+        apiKey = "",
+        enabled = true,
+        builtIn = true,
+        description = {
+            Text(
+                text = buildAnnotatedString {
+                    append(
+                        "主营角色聊天，按次收费，价格透明。提供 Gemini、Claude、DeepSeek 等主流文本模型，以及 NAI 生图和视频模型。注重隐私，无数据倒卖，无模型掺水，充值额度 1:1。"
+                    )
+                    appendLine()
+                    append("注册：")
+                    withLink(LinkAnnotation.Url("https://ai.ota1245.top/sign-up")) {
+                        withStyle(SpanStyle(MaterialTheme.colorScheme.primary)) {
+                            append("https://ai.ota1245.top")
+                        }
+                    }
+                }
+            )
+        },
+        shortDescription = {
+            Text("主营角色聊天，按次收费，Gemini / Claude / DeepSeek / NAI 生图")
+        },
+    ),
     ProviderSetting.Claude(
         id = Uuid.parse("b4deabea-20fb-4101-a74c-65679c7e4754"),
         name = "MiniMax",
@@ -339,5 +361,10 @@ val DEFAULT_PROVIDERS = listOf(
         apiKey = "",
         enabled = true,
         builtIn = true,
+        quotaQuery = QuotaQuery(
+            enabled = true,
+            url = "{{baseUrl}}/platform/balance",
+            resultPath = "balance_infos[0].total_available",
+        ),
     ),
 )

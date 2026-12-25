@@ -90,6 +90,7 @@ internal class NodeRuntimeManager(
         authorized: suspend () -> Boolean,
         onStart: (WorkspaceBackgroundCommand) -> Unit,
     ) {
+        TavernRuntimeAssets.ensure(app)
         workspaces.withLocalRuntime(workspace, authorized) { manager, current ->
             check(token.matches(Regex("[a-f0-9]{64}")))
             val linux = manager.linuxDir(current.root).canonicalFile
@@ -143,14 +144,22 @@ internal class NodeRuntimeManager(
     }
 
     private fun stage(path: String, dir: File) {
-        for (entry in app.assets.list(path).orEmpty()) {
-            val child = "$path/$entry"
-            val dest = dir.resolve(entry)
-            if (!app.assets.list(child).isNullOrEmpty()) {
-                check(dest.mkdir())
-                stage(child, dest)
+        val relative = path.removePrefix("st-runtime/")
+        val source = TavernRuntimeAssets.runtimeDir(app).resolve(relative).canonicalFile
+        check(source.isDirectory) { "Tavern runtime assets are not installed" }
+        copyDirectory(source, dir)
+    }
+
+    private fun copyDirectory(source: File, destination: File) {
+        check(!Files.isSymbolicLink(source.toPath()))
+        check(destination.mkdirs() || destination.isDirectory)
+        source.listFiles().orEmpty().forEach { child ->
+            check(!Files.isSymbolicLink(child.toPath()))
+            val target = destination.resolve(child.name)
+            if (child.isDirectory) {
+                copyDirectory(child, target)
             } else {
-                app.assets.open(child).use { input -> dest.outputStream().use { input.copyTo(it) } }
+                child.inputStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
             }
         }
     }

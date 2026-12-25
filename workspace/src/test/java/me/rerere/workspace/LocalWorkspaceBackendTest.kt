@@ -2,8 +2,8 @@ package me.rerere.workspace
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -20,16 +20,23 @@ class LocalWorkspaceBackendTest {
         val (manager, _) = createManager()
         val backend = manager.backend(root)
         backend.writeText("uploads/demo.zip", "original", true)
-        for (failure in listOf(java.io.IOException("read failed"), java.util.concurrent.CancellationException("cancelled"))) {
+        for (failure in listOf(
+            java.io.IOException("read failed"),
+            java.util.concurrent.CancellationException("cancelled")
+        )) {
             val source = object : java.io.InputStream() {
                 var first = true
                 override fun read(): Int = throw failure
                 override fun read(bytes: ByteArray, off: Int, len: Int): Int {
                     if (!first) throw failure
-                    first = false; bytes[off] = 42; return 1
+                    first = false
+                    bytes[off] = 42
+                    return 1
                 }
             }
-            assertThrows(failure.javaClass) { backend.importFile(WorkspaceStorageArea.FILES, "uploads", "demo.zip", source) }
+            assertThrows(
+                failure.javaClass
+            ) { backend.importFile(WorkspaceStorageArea.FILES, "uploads", "demo.zip", source) }
             assertEquals("original", backend.readText("uploads/demo.zip"))
             assertEquals(listOf("demo.zip"), backend.listFiles(WorkspaceStorageArea.FILES, "uploads").map { it.name })
         }
@@ -77,6 +84,25 @@ class LocalWorkspaceBackendTest {
         assertEquals("", layout.relativeToWorkspace("/workspace"))
         assertEquals("src", layout.relativeToWorkspace("/workspace/src"))
         assertEquals("src", layout.relativeToWorkspace("src"))
+    }
+
+    @Test
+    fun createDirectoryRejectsExistingAndEscapingPaths() {
+        val (manager, _) = createManager()
+        val backend = manager.backend(root)
+
+        val entry = backend.createDirectory(WorkspaceStorageArea.FILES, "data")
+        assertEquals("data", entry.path)
+        assertTrue(entry.isDirectory)
+        assertEquals("data/sub", backend.createDirectory(WorkspaceStorageArea.FILES, "data/sub").path)
+        assertEquals(listOf("sub"), backend.listFiles(WorkspaceStorageArea.FILES, "data").map { it.name })
+
+        backend.writeText("a.txt", "hello", overwrite = true)
+        listOf("data", "a.txt", "../outside", "missing/sub").forEach { path ->
+            assertThrows(IllegalArgumentException::class.java) {
+                backend.createDirectory(WorkspaceStorageArea.FILES, path)
+            }
+        }
     }
 
     @Test

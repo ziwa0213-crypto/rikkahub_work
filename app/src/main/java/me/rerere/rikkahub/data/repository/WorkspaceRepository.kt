@@ -513,6 +513,12 @@ class WorkspaceRepository internal constructor(
         it.importFile(area, destinationPath, fileName, inputStream)
     }
 
+    suspend fun createDirectory(
+        id: String,
+        area: WorkspaceStorageArea,
+        path: String,
+    ): WorkspaceFileEntry = withBackend(id) { it.createDirectory(area, path) }
+
     suspend fun fileSize(id: String, area: WorkspaceStorageArea, path: String): Long =
         readFromBackend(id) { it.fileSize(area, path) }
 

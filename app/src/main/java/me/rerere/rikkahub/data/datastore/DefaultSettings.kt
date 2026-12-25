@@ -47,7 +47,7 @@ internal val DEFAULT_TTS_PROVIDERS = listOf(
         baseUrl = "https://aihubmix.com/v1",
         model = "gpt-4o-mini-tts",
         voice = "alloy",
-    )
+    ),
 )
 
 val DEFAULT_MODE_INJECTIONS = listOf(

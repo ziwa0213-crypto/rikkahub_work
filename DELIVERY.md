@@ -1,3 +1,21 @@
+# 2026-12-24：资源瘦身与上游 3.4.1 合并（源码实施完成）
+
+- 目标版本：`3.4.1-work.1 / versionCode 226`，DB35；仅 GitHub 渠道。
+- 合并固定上游 `3.4.1`（`52656fa1ff48e21381214b8e43e760e5a53d446d`），本地起点 `1416fe496e2477c93b32ffcd6754c33e939a19f5`；保留花灯 `e5006f36`、Plus `a2cab03c`、签名/依赖/身份图标/个人构建菜单。
+- APK 不再内置 `st-runtime`：首次使用时从固定 GitHub 提交下载约 5.6 MB ZIP，SHA-256 校验后以临时目录、原子替换和 zip-slip 防护安装到 `filesDir/st-runtime`；设置页提供状态、进度和重试。
+- 命理 APK 资源删除四个旧引擎/星历文件，`files.sha256` 仅保留 49 项；旧工作区对这四个明确路径兼容豁免，其它未知或篡改文件仍拒绝。
+
+最终验证：
+
+- GitHub Debug/Release Kotlin 与 Workspace Kotlin 编译通过。
+- 13 个 JVM 测试任务共 2,394 项：2,391 通过、3 项因缺外部归档/语料跳过、0 失败/0 错误。
+- `spotlessCheck` 通过。
+- 未执行 Play、Lint、assemble；未生成 APK/AAB/源码 ZIP；未提交、推送、打 tag 或发布。
+
+重要备份警告：新增 `filesDir/st-runtime` 不在旧应用数据备份白名单内。迁移验证前须保留原始导入包和完整应用数据；恢复旧备份后运行时可能需要重新下载。真实设备、WebView、Node、网络与工作区恢复仍待维护者验收。
+
+详细实现与复查：`docs/resource-slimming-and-upstream-3.4.1-20261224.md`。
+
 # 2026-12-22：F024 第五期与 DeepSeek Responses（源码实施完成）
 
 - 修复 DeepSeek Responses 搜索/阅读链接识别、结束事件补名、来源摘要和上下文统计；保留实际计费用量、原始回传和协议工具声明。普通搜索商约束为软提示。

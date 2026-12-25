@@ -47,7 +47,7 @@ val RECOMMENDED_PROVIDERS: List<ProviderSetting> = listOf(
                 DescriptionLink(
                     prefix = "官网：",
                     text = "https://naapi.cc",
-                    url = "https://naapi.cc/register?aff=rikkahub"
+                    url = "https://naapi.cc/register"
                 ),
                 DescriptionLink(
                     prefix = "充值：",
@@ -69,7 +69,7 @@ val RECOMMENDED_PROVIDERS: List<ProviderSetting> = listOf(
         description = {
             FullDescription(
                 text = "APIMart 是专注 AI 图片/视频生成的低价 API 平台，GPT-Image-2 低至 $0.006/张，1 美元可出图 160+ 张。图片、视频一套异步 API 通吃，提交任务拿 ID、回调取结果，跑批万张不超时、换模型不改代码。按量付费、无月费。",
-                DescriptionLink(text = "通过此注册链接注册即可开用", url = "https://go.apimart.ai/gh-rikkahub"),
+                DescriptionLink(text = "官网注册", url = "https://apimart.ai"),
             )
         },
         shortDescription = {
@@ -103,7 +103,7 @@ val RECOMMENDED_PROVIDERS: List<ProviderSetting> = listOf(
                 text = "MaruCode 是一家偶尔做做慈善的小破站 API，自营号池，主要提供 Codex、Claude Code、GPT Image 等主流模型，支持 Websocket 协议，明码标价(Codex 0.25x, CC 1.5x)，透明汇率(1:1)。",
                 DescriptionLink(
                     text = "新用户注册送 2 刀",
-                    url = "https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub"
+                    url = "https://api.muteki.site/register"
                 ),
                 DescriptionLink(text = "生图工作台🖼️", url = "https://images-2.muteki.site"),
             )
@@ -112,6 +112,26 @@ val RECOMMENDED_PROVIDERS: List<ProviderSetting> = listOf(
             ShortDescription("自营号池，Codex 0.25x、CC 1.5x，汇率 1:1")
         },
         useResponseApi = true,
+    ),
+    ProviderSetting.OpenAI(
+        id = Uuid.parse("12570f38-c170-4ef6-b92c-d02f5646902a"),
+        name = "砂糖酒馆",
+        baseUrl = "https://ai.ota1245.top/v1",
+        apiKey = "",
+        enabled = true,
+        description = {
+            FullDescription(
+                text = "主营角色聊天，按次收费，价格透明。提供 Gemini、Claude、DeepSeek 等主流文本模型，以及 NAI 生图和视频模型。注重隐私，无数据倒卖，无模型掺水，充值额度 1:1。",
+                DescriptionLink(
+                    prefix = "注册：",
+                    text = "https://ai.ota1245.top",
+                    url = "https://ai.ota1245.top/sign-up"
+                ),
+            )
+        },
+        shortDescription = {
+            ShortDescription("主营角色聊天，按次收费，Gemini / Claude / DeepSeek / NAI 生图")
+        },
     ),
 )
 

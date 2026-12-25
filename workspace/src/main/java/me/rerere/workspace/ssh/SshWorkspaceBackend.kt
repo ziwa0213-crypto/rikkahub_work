@@ -9,6 +9,7 @@ import me.rerere.workspace.WorkspaceCommandResult
 import me.rerere.workspace.WorkspaceConfig
 import me.rerere.workspace.WorkspaceFileEntry
 import me.rerere.workspace.WorkspaceLayout
+import me.rerere.workspace.WorkspacePathExistsException
 import me.rerere.workspace.WorkspaceStorageArea
 import me.rerere.workspace.shellQuote
 import java.io.ByteArrayInputStream
@@ -96,6 +97,20 @@ class SshWorkspaceBackend(
                 }
                 sftp.requireStat(target, targetPath).toEntry(relativePath(area, target), target.fileName())
             }
+        }
+    }
+
+    override fun createDirectory(area: WorkspaceStorageArea, path: String): WorkspaceFileEntry {
+        val dir = resolve(area, path)
+        return withSftp(area, retry = false) { sftp ->
+            try {
+                if (sftp.statOrNull(dir) != null) throw WorkspacePathExistsException(path)
+                // mkdir 不做通配符展开, 传原始路径
+                sftp.mkdir(dir)
+            } catch (e: SftpException) {
+                throw e.wrap(path)
+            }
+            sftp.requireStat(dir, path).toEntry(relativePath(area, dir), dir.fileName())
         }
     }
 

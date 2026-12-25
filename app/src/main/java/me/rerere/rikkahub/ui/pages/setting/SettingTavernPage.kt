@@ -58,6 +58,7 @@ import me.rerere.rikkahub.data.st.preset.importTavernScripts
 import me.rerere.rikkahub.data.st.preset.readTavernJson
 import me.rerere.rikkahub.data.st.preset.removeTavernPreset
 import me.rerere.rikkahub.data.st.runtime.TavernScriptBrief
+import me.rerere.rikkahub.data.st.runtime.TavernRuntimeAssets
 import me.rerere.rikkahub.data.st.runtime.cardView
 import me.rerere.rikkahub.data.st.runtime.listCardScripts
 import me.rerere.rikkahub.data.st.runtime.listGlobalScripts
@@ -80,6 +81,7 @@ internal fun SettingTavernPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val nav = LocalNavController.current
+    val runtimeAssetState by TavernRuntimeAssets.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var revision by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -160,6 +162,41 @@ internal fun SettingTavernPage(vm: SettingVM = koinViewModel()) {
             Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            when (val state = runtimeAssetState) {
+                TavernRuntimeAssets.State.Installed -> Unit
+                TavernRuntimeAssets.State.Idle -> item {
+                    Text(stringResource(R.string.tavern_runtime_assets_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.tavern_runtime_assets_missing), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = {
+                        scope.launch {
+                            try {
+                                TavernRuntimeAssets.retry(context)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }) { Text(stringResource(R.string.tavern_runtime_assets_download)) }
+                }
+                is TavernRuntimeAssets.State.Downloading -> item {
+                    Text(stringResource(R.string.tavern_runtime_assets_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.tavern_runtime_assets_downloading, state.progress ?: 0))
+                }
+                is TavernRuntimeAssets.State.Failed -> item {
+                    Text(stringResource(R.string.tavern_runtime_assets_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.tavern_runtime_assets_failed), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = {
+                        scope.launch {
+                            try {
+                                TavernRuntimeAssets.retry(context)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }) { Text(stringResource(R.string.tavern_runtime_assets_retry)) }
+                }
+            }
             item {
                 Text(stringResource(R.string.tavern_trust), style = MaterialTheme.typography.bodyMedium)
                 TavernToggle(stringResource(R.string.tavern_mode), settings.enableTavernMode) { enabled ->

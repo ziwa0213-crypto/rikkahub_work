@@ -277,6 +277,7 @@ private fun ChatListNormal(
         val listener: (Boolean) -> Boolean = { isVolumeUp ->
             if (currentDisplaySetting.enableVolumeKeyScroll) {
                 // 列表视口包含标题栏和输入区遮住的部分，翻页时只按可见区域计算
+                val padding = currentInnerPadding
                 val coveredPx = with(density) {
                     (currentInnerPadding.calculateTopPadding() + 32.dp + currentInnerPadding.calculateBottomPadding()).toPx()
                 }
