@@ -102,7 +102,7 @@ internal fun Settings.withoutInvalidReferences(): Settings {
     val validQuickMessageIds = settings.quickMessages.map { it.id }.toSet()
     val validModelIds by lazy { settings.providers.flatMap { it.models }.mapTo(HashSet()) { it.id } }
     val asrProviders = settings.asrProviders.distinctBy { it.id }
-    val stylePacks = (DEFAULT_STYLE_PACKS + settings.stylePacks.filterNot { it.builtIn }).distinctBy { it.id }
+    val stylePacks = (settings.stylePacks + DEFAULT_STYLE_PACKS).distinctBy { it.id }
         .map { it.copy(rules = it.rules.take(MAX_STYLE_PACK_RULES), injectDepth = it.injectDepth.coerceAtLeast(0)) }
     val personas = settings.characterPersonas.distinctBy { it.id }
     val reservedIds = (settings.assistants + DEFAULT_ASSISTANTS).mapTo(mutableSetOf()) { it.id } +

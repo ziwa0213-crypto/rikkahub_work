@@ -2717,7 +2717,7 @@
   <string name="character_delete_explanation">該角色的所有會話將一併刪除，無法復原。</string>
   <string name="character_style">風格包</string>
   <string name="character_style_none">不使用風格包</string>
-  <string name="character_style_rules">每行一條規則，最多 12 條</string>
+  <string name="character_style_rules">每行一條規則，最多 %1$d 條</string>
   <string name="character_style_heading">表達約束</string>
   <string name="character_prompt_section">提示詞</string>
   <string name="character_prompt_persona">人設</string>

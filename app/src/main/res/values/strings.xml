@@ -2716,7 +2716,7 @@
   <string name="character_delete_explanation">All conversations with this character will also be deleted. This cannot be undone.</string>
   <string name="character_style">Style pack</string>
   <string name="character_style_none">No style pack</string>
-  <string name="character_style_rules">One rule per line (up to 12)</string>
+  <string name="character_style_rules">One rule per line (up to %1$d)</string>
   <string name="character_style_heading">Writing constraints</string>
   <string name="character_prompt_section">Prompt</string>
   <string name="character_prompt_persona">Persona</string>

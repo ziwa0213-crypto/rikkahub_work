@@ -2,7 +2,7 @@ package me.rerere.rikkahub.data.model
 
 import kotlin.uuid.Uuid
 
-internal const val MAX_STYLE_PACK_RULES = 12
+internal const val MAX_STYLE_PACK_RULES = 30
 
 val DEFAULT_STYLE_PACKS: List<StylePack> = listOf(
     StylePack(

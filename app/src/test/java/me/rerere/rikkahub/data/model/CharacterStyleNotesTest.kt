@@ -23,11 +23,11 @@ class CharacterStyleNotesTest {
         assertEquals(60, cleanStyleNote("🙂".repeat(61)).codePointCount(0, cleanStyleNote("🙂".repeat(61)).length))
         assertEquals("字".repeat(60), cleanStyleNote("字".repeat(62)))
         var current = Character()
-        repeat(13) { current = current.appendStyleNote("Rule $it", it.toLong() + 1) }
-        assertEquals(12, current.styleNotes.size)
+        repeat(MAX_STYLE_PACK_RULES + 1) { current = current.appendStyleNote("Rule $it", it.toLong() + 1) }
+        assertEquals(MAX_STYLE_PACK_RULES, current.styleNotes.size)
         assertEquals("Rule 1", current.styleNotes.first())
-        assertEquals("Rule 12", current.styleNotes.last())
-        assertEquals((0..11).map { "Rule $it" }, current.styleNotesBackup)
+        assertEquals("Rule $MAX_STYLE_PACK_RULES", current.styleNotes.last())
+        assertEquals((0 until MAX_STYLE_PACK_RULES).map { "Rule $it" }, current.styleNotesBackup)
     }
     @Test fun everyWriteBacksUpAndUndoCanReturnToEmptyAndToggle() {
         val original = Character(description = "card", referencedMemoryScopes = setOf("scope"))

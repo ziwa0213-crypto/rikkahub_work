@@ -2718,7 +2718,7 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="character_delete_explanation">该角色的所有会话将一并删除，无法恢复。</string>
   <string name="character_style">风格包</string>
   <string name="character_style_none">不使用风格包</string>
-  <string name="character_style_rules">每行一条规则，最多 12 条</string>
+  <string name="character_style_rules">每行一条规则，最多 %1$d 条</string>
   <string name="character_style_heading">表达约束</string>
   <string name="character_prompt_section">提示词</string>
   <string name="character_prompt_persona">人设</string>

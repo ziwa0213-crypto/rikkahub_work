@@ -57,7 +57,7 @@ internal fun VoiceCallSettingsSheet(
             settings.ttsProviders.forEach { provider ->
                 FilterChip(selected = character.ttsProviderId == provider.id,
                     onClick = { update { it.copy(ttsProviderId = provider.id, ttsVoice = "") } },
-                    label = { Text(provider.name) })
+                    label = { Text(provider.name.ifBlank { stringResource(R.string.setting_tts_page_default_name) }) })
             }
             OutlinedTextField(value = character.ttsVoice, onValueChange = { voice -> update { it.copy(ttsVoice = voice) } },
                 label = { Text(stringResource(R.string.setting_tts_page_voice_id)) },
