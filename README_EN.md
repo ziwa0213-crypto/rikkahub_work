@@ -7,7 +7,7 @@ An all-in-one AI platform built on RikkaHub, with four modes: Work, Characters, 
 English | [简体中文](README.md)
 </div>
 
-> ✅ **Latest build and download: [Releases](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest)**.
+> ✅ **Latest build and download: [Releases](https://github.com/Apask-cn/rikkahub_work/releases/latest)**.
 > ⚠️ **Back up before upgrading**: the database only moves forward, and this fork changed its signing key at one point, so earlier builds cannot be updated in place. See "Install and upgrade" below.
 > ⚠️ **Back up before upgrading.** The database is **35** and only moves forward. See "Install & Upgrade" below.
 
@@ -193,7 +193,7 @@ Download the APK from **Releases**.
 | Release package | `me.rerere.rikkahub.plus` |
 | Debug package | `me.rerere.rikkahub.debug` |
 | Version scheme | `{upstream}-work.{n}` |
-| Latest build | See [Releases](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest) |
+| Latest build | See [Releases](https://github.com/Apask-cn/rikkahub_work/releases/latest) |
 | Database | 35 (forward only) |
 | License | AGPL-3.0 |
 

@@ -7,7 +7,7 @@
 [English](README_EN.md) | 简体中文
 </div>
 
-> ✅ **最新版本与下载：[Releases](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest)**。
+> ✅ **最新版本与下载：[Releases](https://github.com/Apask-cn/rikkahub_work/releases/latest)**。
 > ⚠️ **更新前请先备份**：数据库只升不降；本 fork 曾更换过正式签名，从早期版本升级用户无法覆盖安装。详见下文「安装与升级」。
 
 <div align="center">
@@ -190,7 +190,7 @@
 | Release 包名 | `me.rerere.rikkahub.plus` |
 | Debug 包名 | `me.rerere.rikkahub.debug` |
 | 版本号 | `{上游版本}-work.{n}` |
-| 最新版本 | 见 [Releases](https://github.com/ziwa0213-crypto/rikkahub_work/releases/latest) |
+| 最新版本 | 见 [Releases](https://github.com/Apask-cn/rikkahub_work/releases/latest) |
 | 数据库版本 | 35（只升不降） |
 | 许可证 | AGPL-3.0 |
 
